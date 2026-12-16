@@ -2,7 +2,7 @@
   "name": "@arena/web",
   "version": "0.0.0",
   "private": true,
-  "description": "Next.js web app (SRS §6). Sprint 0: hello-world page deployed to Vercel.",
+  "description": "Next.js website (SRS §6), deployed to Vercel from the frontend repository.",
   "type": "module",
   "scripts": {
     "dev": "next dev --port 3000",
