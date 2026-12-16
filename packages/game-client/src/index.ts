@@ -2,13 +2,10 @@
  * game-client: PixiJS renderer, input, prediction, interpolation, debug overlay,
  * latency simulator (SRS §6). Sprint 0 skeleton only.
  */
+import { PROTOCOL_VERSION } from "@pragyan0000/arena-protocol";
 
-/**
- * Message-format version this client speaks. Temporary copy of the backend's
- * `PROTOCOL_VERSION`: replace it with the published protocol package from npm
- * once the backend publishes it.
- */
-export const CLIENT_PROTOCOL_VERSION = 0;
+/** Message-format version this client speaks, from the backend's protocol package. */
+export const CLIENT_PROTOCOL_VERSION = PROTOCOL_VERSION;
 
 /** Interpolation delay in ms (SRS §7.5). Configurable later. */
 export const DEFAULT_INTERP_DELAY_MS = 120;

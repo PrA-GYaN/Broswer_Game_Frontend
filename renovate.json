@@ -33,6 +33,13 @@
       "groupName": "next and react"
     },
     {
+      "description": "Our own shared packages from Broswer_Game_Backend: update as soon as they are published, in one PR.",
+      "matchPackageNames": ["@pragyan0000/**"],
+      "groupName": "arena shared packages",
+      "minimumReleaseAge": "0 days",
+      "schedule": ["at any time"]
+    },
+    {
       "description": "GitHub Actions: group and pin.",
       "matchManagers": ["github-actions"],
       "groupName": "github actions"
