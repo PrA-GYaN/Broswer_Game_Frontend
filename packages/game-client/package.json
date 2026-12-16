@@ -17,10 +17,7 @@
     "build": "tsc -p tsconfig.build.json",
     "lint": "eslint .",
     "type-check": "tsc -p tsconfig.json --noEmit",
-    "test": "vitest run --dir __tests__ --exclude '**/*.db.test.ts'"
-  },
-  "dependencies": {
-    "@arena/protocol": "workspace:*"
+    "test": "vitest run --dir __tests__"
   },
   "devDependencies": {
     "@arena/config": "workspace:*",
