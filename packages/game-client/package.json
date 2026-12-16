@@ -19,6 +19,9 @@
     "type-check": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run --dir __tests__"
   },
+  "dependencies": {
+    "@pragyan0000/arena-protocol": "0.1.0"
+  },
   "devDependencies": {
     "@arena/config": "workspace:*",
     "@types/node": "26.6.12",
