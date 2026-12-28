@@ -4,13 +4,18 @@
   "tasks": {
     "build": {
       "dependsOn": ["^build"],
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/.env"],
       "outputs": ["dist/**", ".next/**", "!.next/cache/**"],
       "env": [
         "NEXT_PUBLIC_GAME_SERVER_URL",
         "NEXT_PUBLIC_POSTHOG_KEY",
         "VERCEL_ENV",
         "REQUIRE_DEPLOY_ENV",
-        "SENTRY_DSN"
+        "VERCEL_GIT_COMMIT_SHA",
+        "SENTRY_DSN",
+        "SENTRY_AUTH_TOKEN",
+        "SENTRY_ORG",
+        "SENTRY_PROJECT"
       ]
     },
     "lint": { "dependsOn": ["^build"] },

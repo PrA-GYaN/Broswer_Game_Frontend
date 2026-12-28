@@ -65,7 +65,12 @@ jobs:
   e2e:
     name: End-to-end (Playwright)
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
+    services:
+      redis:
+        image: redis:7.4.7-alpine
+        ports: ["6379:6379"]
+        options: --health-cmd "redis-cli ping" --health-interval 2s --health-timeout 3s --health-retries 10
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: ./.github/actions/setup
@@ -78,11 +83,44 @@ jobs:
       - name: Install Playwright browser
         run: pnpm --filter @arena/web exec playwright install --with-deps chromium
 
+      # The game server of the release our protocol package comes from, so both speak the same version.
+      - name: Find the matching backend release
+        id: backend
+        run: echo "ref=arena-protocol-v$(jq -r '.dependencies["@pragyan0000/arena-protocol"]' packages/game-client/package.json)" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v7.0.1
+        with:
+          repository: PrA-GYaN/Broswer_Game_Backend
+          ref: ${{ steps.backend.outputs.ref }}
+          path: backend
+          persist-credentials: false
+      - name: Start the game server
+        working-directory: backend
+        env:
+          REDIS_URL: redis://localhost:6379
+          # Required at startup, but nothing connects to it before Sprint 5.
+          DATABASE_URL: postgres://unused:unused@localhost:5432/unused
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm --filter "@arena/game-server..." build
+          nohup pnpm --filter @arena/game-server start > game-server.log 2>&1 &
+          for i in $(seq 1 60); do
+            curl -fsS http://localhost:2567/healthz > /dev/null && { echo "Game server is up."; exit 0; }
+            sleep 1
+          done
+          echo "Game server did not become healthy within 60 s."
+          cat game-server.log
+          exit 1
+
       # Playwright starts `next start` (:3000) itself.
       - name: Run end-to-end tests
         run: pnpm e2e
         env:
           E2E_START_SERVERS: "1"
+          E2E_GAME_SERVER: "1"
+
+      - name: Game server log (on failure)
+        if: failure()
+        run: cat backend/game-server.log || true
 
       - name: Upload Playwright report
         if: failure()

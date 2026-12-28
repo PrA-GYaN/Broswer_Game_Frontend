@@ -1,6 +1,7 @@
 {
   "extends": "@arena/config/tsconfig/node.json",
   "compilerOptions": {
+    "lib": ["DOM", "DOM.Iterable", "ES2023"],
     "rootDir": ".",
     "noEmit": true
   },

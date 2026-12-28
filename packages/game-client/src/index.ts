@@ -1,11 +1,10 @@
 /**
- * game-client: PixiJS renderer, input, prediction, interpolation, debug overlay,
- * latency simulator (SRS §6). Sprint 0 skeleton only.
+ * game-client: the game in the browser (SRS §6). PixiJS renderer, input,
+ * prediction, interpolation and the latency simulator. The rules come from
+ * game-core and the messages from protocol, both published by the backend.
+ *
+ * It needs a browser: load it with a client-only dynamic import.
  */
-import { PROTOCOL_VERSION } from "@pragyan0000/arena-protocol";
-
-/** Message-format version this client speaks, from the backend's protocol package. */
-export const CLIENT_PROTOCOL_VERSION = PROTOCOL_VERSION;
-
-/** Interpolation delay in ms (SRS §7.5). Configurable later. */
-export const DEFAULT_INTERP_DELAY_MS = 120;
+export { DEFAULT_INTERP_DELAY_MS, parseSettings, type ClientSettings, type LatencySettings } from "./config.js";
+export { Game, type GameOptions } from "./Game.js";
+export type { AbilityView, DebugView, GameStatus, GameView, MatchView, ScoreRow, SelfView } from "./view.js";

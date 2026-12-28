@@ -1,12 +1,29 @@
+import Link from "next/link";
+
 export default function HomePage() {
-  const gameServer = process.env.NEXT_PUBLIC_GAME_SERVER_URL ?? "not configured";
   return (
-    <main>
-      <h1>Hello from Project Arena</h1>
-      <p>Sprint 0: the web app is live. The game arrives in later sprints.</p>
+    <main className="page">
+      <h1>Project Arena</h1>
+      <p className="lead">A top-down laser arena for 2 to 8 players. Three minutes, a shrinking safe zone, last one standing.</p>
       <p>
-        Game server: <code data-testid="game-server-url">{gameServer}</code>
+        <Link className="button" href="/play">
+          Play
+        </Link>
       </p>
+      <h2>Controls</h2>
+      <dl className="controls">
+        <dt>W A S D</dt>
+        <dd>Move</dd>
+        <dt>Mouse</dt>
+        <dd>Aim, and click to fire</dd>
+        <dt>Space</dt>
+        <dd>Dash</dd>
+        <dt>Shift</dt>
+        <dd>Shield</dd>
+      </dl>
+      <nav>
+        <Link href="/leaderboard">Leaderboard</Link>
+      </nav>
     </main>
   );
 }

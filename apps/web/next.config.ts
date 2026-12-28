@@ -1,6 +1,13 @@
+import { existsSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { withSentryConfig } from "@sentry/nextjs/config";
 import type { NextConfig } from "next";
 import { parseEnv, webDeployEnvSchema } from "@arena/config/env";
 import { gameServerHttpUrl } from "./lib/game-server-url";
+
+/** Local settings live in the repository root, next to .env.example. Variables that are already set win. */
+const rootEnv = fileURLToPath(new URL("../../.env", import.meta.url));
+if (existsSync(rootEnv)) process.loadEnvFile(rootEnv);
 
 /**
  * Deployed builds (Vercel preview/production, or REQUIRE_DEPLOY_ENV=1) must have
@@ -17,6 +24,12 @@ const gameServerOrigin = gameServerHttpUrl(process.env.NEXT_PUBLIC_GAME_SERVER_U
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
+  // For instrumentation-client.ts. A Sentry DSN is public: it only allows sending events.
+  env: {
+    NEXT_PUBLIC_SENTRY_DSN: process.env.SENTRY_DSN ?? "",
+    NEXT_PUBLIC_RELEASE: process.env.VERCEL_GIT_COMMIT_SHA ?? "",
+    NEXT_PUBLIC_VERCEL_ENV: process.env.VERCEL_ENV ?? "",
+  },
   async headers() {
     return [
       {
@@ -36,4 +49,13 @@ const nextConfig: NextConfig = {
   },
 };
 
-export default nextConfig;
+/**
+ * With SENTRY_AUTH_TOKEN, SENTRY_ORG and SENTRY_PROJECT set, the build uploads its source
+ * maps so that Sentry shows the original code. They are not left on the website.
+ */
+export default withSentryConfig(nextConfig, {
+  silent: true,
+  telemetry: false,
+  release: { name: process.env.VERCEL_GIT_COMMIT_SHA },
+  sourcemaps: { disable: !process.env.SENTRY_AUTH_TOKEN, deleteSourcemapsAfterUpload: true },
+});

@@ -2,7 +2,7 @@
   "name": "@arena/game-client",
   "version": "0.0.0",
   "private": true,
-  "description": "PixiJS renderer, input, prediction, interpolation. Skeleton (frontend-owned).",
+  "description": "PixiJS renderer, input, prediction, interpolation.",
   "type": "module",
   "exports": {
     ".": {
@@ -20,7 +20,11 @@
     "test": "vitest run --dir __tests__"
   },
   "dependencies": {
-    "@pragyan0000/arena-protocol": "0.1.0"
+    "@colyseus/schema": "5.0.53",
+    "@colyseus/sdk": "0.18.10",
+    "@pragyan0000/arena-game-core": "0.5.0",
+    "@pragyan0000/arena-protocol": "0.5.0",
+    "pixi.js": "8.24.0"
   },
   "devDependencies": {
     "@arena/config": "workspace:*",

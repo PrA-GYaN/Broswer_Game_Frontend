@@ -1,0 +1,89 @@
+:root {
+  --bg: #080b14;
+  --panel: rgb(19 26 43 / 0.86);
+  --line: #2a3658;
+  --text: #e8edfb;
+  --muted: #9aa6c8;
+  --self: #4fd1ff;
+  --health: #4ade80;
+  --warn: #facc15;
+  --danger: #ff5d73;
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: system-ui, sans-serif;
+  line-height: 1.5;
+}
+
+a {
+  color: var(--self);
+}
+
+:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+
+.page {
+  max-width: 46rem;
+  margin: 0 auto;
+  padding: 4rem 1.5rem;
+}
+
+.page h1 {
+  margin: 0 0 0.5rem;
+  font-size: 2.75rem;
+  line-height: 1.1;
+}
+
+.page nav {
+  margin-top: 2.5rem;
+  display: flex;
+  gap: 1.5rem;
+}
+
+.lead {
+  color: var(--muted);
+  font-size: 1.15rem;
+}
+
+.button {
+  display: inline-block;
+  padding: 0.7rem 1.6rem;
+  border: 0;
+  border-radius: 0.5rem;
+  background: var(--self);
+  color: #04131c;
+  font: inherit;
+  font-weight: 700;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.button:hover {
+  filter: brightness(1.12);
+}
+
+.controls {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.5rem 1.25rem;
+  margin: 0;
+}
+
+.controls dt {
+  font-weight: 700;
+}
+
+.controls dd {
+  margin: 0;
+  color: var(--muted);
+}
