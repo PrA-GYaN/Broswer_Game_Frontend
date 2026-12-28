@@ -60,6 +60,27 @@ async function walk(page: Page, ms: number): Promise<{ distance: number; heldMs:
   return { distance: Math.abs((await position(page, "self")).x - from.x), heldMs };
 }
 
+/** Walks to the middle of the arena, where the zone's first shrinks (after 30 s and 60 s) don't hurt a player who then stands still. */
+async function walkToCentre(page: Page): Promise<void> {
+  const held = new Set<string>();
+  const hold = async (key: string, on: boolean) => {
+    if (on === held.has(key)) return;
+    if (on) held.add(key);
+    else held.delete(key);
+    await (on ? page.keyboard.down(key) : page.keyboard.up(key));
+  };
+  await expect(async () => {
+    const { x, y } = await position(page, "self");
+    const far = Math.hypot(x - 800, y - 450) > 300;
+    await hold("KeyD", far && x < 780);
+    await hold("KeyA", far && x > 820);
+    await hold("KeyS", far && y < 430);
+    await hold("KeyW", far && y > 470);
+    expect(far).toBe(false);
+  }).toPass({ timeout: 10_000, intervals: [30] });
+  await page.waitForTimeout(500);
+}
+
 test("the server refuses a page with another protocol version, which then asks for a refresh (F1 AC4)", async ({ page }) => {
   await page.route("**/matchmake/**", (route) => {
     const options = route.request().postDataJSON() as { protocolVersion: number } | null;
@@ -202,7 +223,8 @@ test("a network that stalls for 1.5 s and then delivers everything at once doesn
 
 test("a player who loses the network for 10 s returns to the same match (F4 AC4)", async ({ browser }) => {
   const [a, b] = await startMatch(browser);
-  await walk(a, 400);
+  // Both outlive the zone's first shrink, so that B wins because A's slot is gone.
+  await Promise.all([walkToCentre(a), walkToCentre(b)]);
   const before = await position(a, "self");
   await a.context().setOffline(true);
   await expect(a.getByRole("heading", { name: "Connection lost" })).toBeVisible();
