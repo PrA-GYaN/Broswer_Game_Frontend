@@ -1,39 +1,44 @@
 "use client";
 
-import { Game, type GameView } from "@arena/game-client";
+import { Game, type GameView, type JoinTarget } from "@arena/game-client";
 import { useEffect, useRef, useState } from "react";
+import { GAME_SERVER_URL, access } from "../../lib/player-access";
 import { DebugOverlay } from "./DebugOverlay";
 import { Hud } from "./Hud";
 import { StatusPanel } from "./StatusPanel";
 import styles from "./play.module.css";
 
-const SERVER_URL = process.env.NEXT_PUBLIC_GAME_SERVER_URL || "ws://localhost:2567";
 const CONNECTING: GameView = { status: { kind: "connecting" }, match: undefined, debug: undefined };
 
-/** One game after another: each `round` joins a new room. */
-export function GameScreen() {
+/** One game after another: each `round` joins a new room. A private room has only one match, and then `onLeave` is called. */
+export function GameScreen({ target, onLeave }: { target: JoinTarget; onLeave: () => void }) {
   const host = useRef<HTMLDivElement>(null);
   const [round, setRound] = useState(0);
   const [view, setView] = useState(CONNECTING);
   const [debug, setDebug] = useState(() => new URLSearchParams(window.location.search).get("debug") === "1");
 
   useEffect(() => {
-    const game = new Game({ host: host.current!, serverUrl: SERVER_URL, search: window.location.search });
+    const game = new Game({ host: host.current!, serverUrl: GAME_SERVER_URL, access, target, search: window.location.search });
     game.subscribe(() => setView(game.getView()));
     return () => {
       game.dispose();
       setView(CONNECTING);
     };
-  }, [round]);
+  }, [round, target]);
+
+  const retry = () => setRound((n) => n + 1);
+  const isPublic = target.kind === "public";
 
   // The game leaves its room when the page is hidden. If the back button restores the page, join again.
   useEffect(() => {
     const onShow = (event: PageTransitionEvent) => {
-      if (event.persisted) setRound((n) => n + 1);
+      if (!event.persisted) return;
+      if (isPublic) setRound((n) => n + 1);
+      else onLeave();
     };
     window.addEventListener("pageshow", onShow);
     return () => window.removeEventListener("pageshow", onShow);
-  }, []);
+  }, [isPublic, onLeave]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -47,7 +52,7 @@ export function GameScreen() {
     <main className={styles.screen} data-status={view.status.kind} data-phase={view.match?.phase}>
       <div ref={host} className={styles.canvas} />
       {view.match && <Hud match={view.match} />}
-      <StatusPanel view={view} onPlayAgain={() => setRound((n) => n + 1)} />
+      <StatusPanel view={view} onRetry={retry} onPlayAgain={isPublic ? retry : undefined} onLeave={onLeave} />
       {debug && view.debug && <DebugOverlay debug={view.debug} />}
     </main>
   );

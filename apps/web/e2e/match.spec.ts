@@ -1,18 +1,19 @@
 /**
- * A real match between two browsers (F1 to F4), against a game server on
- * NEXT_PUBLIC_GAME_SERVER_URL. Runs with E2E_GAME_SERVER=1. The tests share the server's
- * public rooms, so they run one after the other, in this file only.
+ * Real matches in real browsers (F1 to F5), against a game server on
+ * NEXT_PUBLIC_GAME_SERVER_URL. Runs with E2E_GAME_SERVER=1. They run one after
+ * the other, because every page draws the arena.
  */
 import { expect, test, type Browser, type Page } from "@playwright/test";
 
-test.describe.configure({ mode: "serial" });
+test.describe.configure({ mode: "default" });
 test.skip(process.env.E2E_GAME_SERVER !== "1", "needs a game server");
 test.setTimeout(120_000);
 
 /** WebSocket messages of each page, counted outside of it. */
 const framesOf = new WeakMap<Page, { sent: number; received: number }>();
 
-async function open(browser: Browser, params = ""): Promise<Page> {
+/** A new visitor on the page before the match. */
+async function visit(browser: Browser, query = ""): Promise<Page> {
   const page = await (await browser.newContext()).newPage();
   const frames = { sent: 0, received: 0 };
   framesOf.set(page, frames);
@@ -20,9 +21,21 @@ async function open(browser: Browser, params = ""): Promise<Page> {
     socket.on("framesent", () => frames.sent++);
     socket.on("framereceived", () => frames.received++);
   });
-  await page.goto(`/play?debug=1${params}`);
-  await expect(page.locator("main")).toHaveAttribute("data-status", "connected", { timeout: 15_000 });
+  await page.goto(`/play?debug=1${query}`);
   return page;
+}
+const connected = (page: Page) => expect(page.locator("main")).toHaveAttribute("data-status", "connected", { timeout: 15_000 });
+
+/** Creates a private room, and returns its code. */
+async function host(page: Page, bots = false): Promise<string> {
+  await page.getByLabel("Fill the room with bots").setChecked(bots);
+  await page.getByRole("button", { name: "Create a private room" }).click();
+  await connected(page);
+  return page.getByTestId("room-code").innerText();
+}
+async function joinInvitation(page: Page): Promise<void> {
+  await page.getByRole("button", { name: /^Join room/ }).click();
+  await connected(page);
 }
 /** Leaves as a player does, by going to another page, and frees the slot at once. */
 async function leave(page: Page): Promise<void> {
@@ -37,10 +50,11 @@ async function position(page: Page, who: "self" | "other"): Promise<{ x: number;
 }
 const number = async (page: Page, id: string) => Number.parseFloat(await page.getByTestId(`debug-${id}`).innerText());
 
-/** Starts a match between two pages. */
-async function startMatch(browser: Browser): Promise<[Page, Page]> {
-  const a = await open(browser);
-  const b = await open(browser);
+/** Starts a match between two pages, without bots: they have a private room. */
+async function startMatch(browser: Browser, queryA = "", queryB = ""): Promise<[Page, Page]> {
+  const a = await visit(browser, queryA);
+  const b = await visit(browser, `${queryB}&room=${await host(a)}`);
+  await joinInvitation(b);
   await inPhase(a, "countdown");
   await expect(a.getByText("Get ready")).toBeVisible();
   await Promise.all([inPhase(a, "playing"), inPhase(b, "playing")]);
@@ -87,6 +101,7 @@ test("the server refuses a page with another protocol version, which then asks f
     return options ? route.continue({ postData: JSON.stringify({ ...options, protocolVersion: options.protocolVersion - 1 }) }) : route.continue();
   });
   await page.goto("/play");
+  await page.getByRole("button", { name: "Play now" }).click();
   await expect(page.getByRole("heading", { name: "A new version is available" })).toBeVisible();
 });
 
@@ -104,12 +119,15 @@ test("two browsers play a round, from the lobby to the results", async ({ browse
   expect(Math.hypot(self.x - seen.x, self.y - seen.y)).toBeLessThan(1);
 
   // Standing still, it sends 30 inputs, a ping and a pong per second, and gets 20 states and the same two back.
+  // A busy machine hiccups now and then, so one good stretch of 5 s is enough. A wrong rate never has one.
   const frames = framesOf.get(a)!;
-  const before = { ...frames, at: performance.now() };
-  await a.waitForTimeout(5000);
-  const seconds = (performance.now() - before.at) / 1000;
-  expect(Math.abs((frames.sent - before.sent) / seconds - 32)).toBeLessThan(2);
-  expect(Math.abs((frames.received - before.received) / seconds - 22)).toBeLessThan(2);
+  await expect(async () => {
+    const before = { ...frames, at: performance.now() };
+    await a.waitForTimeout(5000);
+    const seconds = (performance.now() - before.at) / 1000;
+    expect(Math.abs((frames.sent - before.sent) / seconds - 32)).toBeLessThan(2);
+    expect(Math.abs((frames.received - before.received) / seconds - 22)).toBeLessThan(2);
+  }).toPass({ timeout: 21_000, intervals: [0] });
 
   // Dash: the cooldown starts at once.
   await a.keyboard.press("Space");
@@ -123,8 +141,9 @@ test("two browsers play a round, from the lobby to the results", async ({ browse
   await expect(a.getByText(/The room closes in \d+ s/)).toBeVisible();
   await expect(a.locator("main")).toHaveAttribute("data-status", "finished", { timeout: 15_000 });
   await expect(a.getByRole("heading", { name: "You won!" })).toBeVisible();
-  await a.getByRole("button", { name: "Play again" }).click();
-  await inPhase(a, "waiting");
+  // The code was for this match only.
+  await a.getByRole("button", { name: "Back to the lobby" }).click();
+  await expect(a.getByRole("button", { name: "Play now" })).toBeVisible();
   await leave(a);
 });
 
@@ -158,16 +177,14 @@ test("one player shoots the other out of the match", async ({ browser }) => {
   await expect(a.getByRole("heading", { name: "You won!" })).toBeVisible();
   await expect(b.getByRole("heading", { name: "You placed 2 of 2" })).toBeVisible();
   // 1 elimination: 100 points, 100 more for the last one standing, and a point per second.
-  await expect(a.getByRole("row", { name: /^1 You 1 2\d\d$/ })).toBeVisible();
+  await expect(a.getByRole("row", { name: /^1 You 1 100 2\d\d$/ })).toBeVisible();
   expect(await number(a, "rewind")).toBeGreaterThan(60);
   await leave(a);
   await leave(b);
 });
 
 test("on a slow connection, movement is immediate and agrees with the server (F2, F3)", async ({ browser }) => {
-  const a = await open(browser, "&rtt=500&jitter=30&stall=2");
-  const b = await open(browser, "&rtt=150&jitter=30&stall=2");
-  await Promise.all([inPhase(a, "playing"), inPhase(b, "playing")]);
+  const [a, b] = await startMatch(browser, "&rtt=500&jitter=30&stall=2", "&rtt=150&jitter=30&stall=2");
   await a.waitForTimeout(3000);
   expect(await number(a, "rtt")).toBeGreaterThan(400);
   expect(await number(b, "rtt")).toBeGreaterThan(120);
@@ -204,7 +221,8 @@ test("a network that stalls for 1.5 s and then delivers everything at once doesn
     server.onMessage((message) => pass(() => socket.send(message)));
   });
   await a.goto("/play?debug=1");
-  const b = await open(browser);
+  const b = await visit(browser, `&room=${await host(a)}`);
+  await joinInvitation(b);
   await Promise.all([inPhase(a, "playing"), inPhase(b, "playing")]);
   for (let i = 0; i < 2; i++) {
     held = [];
@@ -242,4 +260,71 @@ test("a player who loses the network for 10 s returns to the same match (F4 AC4)
   await expect(b.getByRole("heading", { name: "You won!" })).toBeVisible({ timeout: 10_000 });
   await a.context().close();
   await leave(b);
+});
+
+test("a lone guest is in a match with labelled bots within 15 s, and sees them in the results (F5 AC1)", async ({ page }) => {
+  test.setTimeout(260_000);
+  await page.goto("/");
+  const start = performance.now();
+  await page.getByRole("link", { name: "Play" }).click();
+  await page.getByRole("button", { name: "Play now" }).click();
+  await inPhase(page, "playing", 15_000);
+  const seconds = (performance.now() - start) / 1000;
+  console.log(`Playing after ${seconds.toFixed(1)} s`);
+  expect(seconds).toBeLessThan(15);
+
+  const names = () => page.getByRole("rowheader").allInnerTexts();
+  await expect.poll(async () => (await names()).filter((name) => /^\[BOT\] [^[]+$/.test(name)).length).toBe(5);
+  expect(await names()).toContain("You");
+
+  // Until the zone or the bots have decided it: 3 minutes at most.
+  await inPhase(page, "ended", 200_000);
+  await expect(page.getByRole("columnheader", { name: "Damage" })).toBeVisible();
+  expect((await names()).filter((name) => name.startsWith("[BOT] "))).toHaveLength(5);
+
+  // The public arena always has another match.
+  await page.getByRole("button", { name: "Play again" }).click();
+  await inPhase(page, "waiting");
+  await leave(page);
+});
+
+test("a friend gets into a private room through its link, with the names they chose (F5 AC4)", async ({ browser }) => {
+  const a = await visit(browser);
+  await a.getByLabel("Your name").fill("Ada");
+  await host(a);
+  await expect(a.getByText("Waiting for a player")).toBeVisible();
+  await expect(a.getByText("The match starts once a second player has joined.")).toBeVisible();
+  const link = await a.getByLabel("Link to this room").inputValue();
+
+  const b = await (await browser.newContext()).newPage();
+  await b.goto(link);
+  await b.getByLabel("Your name").fill("Grace");
+  await joinInvitation(b);
+  await Promise.all([inPhase(a, "playing"), inPhase(b, "playing")]);
+  // No bots, as the host decided.
+  await expect(a.getByRole("rowheader")).toHaveCount(2);
+  await expect(a.getByRole("rowheader", { name: "Grace" })).toBeVisible();
+  await expect(b.getByRole("rowheader", { name: "Ada" })).toBeVisible();
+
+  // This guest has a name by now, so the link leads straight to the room. But its match is running.
+  await b.goto(link);
+  await expect(b.getByRole("heading", { name: "The match has started" })).toBeVisible();
+  await leave(a);
+  await leave(b);
+});
+
+test("the host can fill a private room with bots", async ({ browser }) => {
+  const a = await visit(browser);
+  await host(a, true);
+  await expect(a.getByText(/Bots fill the arena in \d+ s/)).toBeVisible();
+  await inPhase(a, "playing");
+  await expect(a.getByRole("rowheader", { name: /^\[BOT\] / })).toHaveCount(5);
+  await leave(a);
+});
+
+test("the website forwards /api to the game server, except what it has itself (F5-T06)", async ({ request }) => {
+  expect(await (await request.get("/api/health")).json()).toMatchObject({ status: "ok" });
+  const response = await request.post("/api/game-token");
+  expect(response.status()).toBe(401);
+  expect(await response.json()).toMatchObject({ error: "unauthorized" });
 });

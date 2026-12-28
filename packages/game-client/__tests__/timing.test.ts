@@ -59,7 +59,7 @@ describe("ServerClock", () => {
 
 const player = (x: number, over: Partial<PlayerStateSnapshot> = {}): PlayerStateSnapshot => {
   const { id: _id, ...rest } = createPlayer("p", x, 100);
-  return { ...rest, lastProcessedSeq: 0, vx: 10, ...over };
+  return { ...rest, name: "Nova", bot: false, lastProcessedSeq: 0, vx: 10, ...over };
 };
 
 describe("SnapshotBuffer", () => {

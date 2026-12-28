@@ -10,7 +10,7 @@ import { viewMatch } from "../src/view.js";
 
 const player = (over: Partial<PlayerStateSnapshot> = {}): PlayerStateSnapshot => {
   const { id: _id, ...rest } = createPlayer("p", 800, 450);
-  return { ...rest, lastProcessedSeq: 0, ...over };
+  return { ...rest, name: "Nova", bot: false, lastProcessedSeq: 0, ...over };
 };
 const state = (over: Partial<ArenaStateSnapshot> = {}): ArenaStateSnapshot => ({
   serverTick: 1000,
@@ -19,6 +19,8 @@ const state = (over: Partial<ArenaStateSnapshot> = {}): ArenaStateSnapshot => ({
   phase: "playing",
   phaseEndsAt: 1090,
   matchId: "",
+  botsEnabled: true,
+  roomCode: "",
   mapId: "arena-01",
   zone: { x: 800, y: 450, radius: 700, nextRadius: 520, shrinksAt: 1031 },
   pickups: {},
@@ -92,16 +94,36 @@ describe("the view of the match", () => {
   const self = { id: "me", ...player({ hp: 60, dashReadyAt: 1045, shieldUntil: 1010, x: 60 }) };
   it("shows time, zone, HP and cooldowns", () => {
     const view = viewMatch(state(), 1000, "me", self, 1000);
-    expect(view).toMatchObject({ secondsLeft: 3, zoneShrinksIn: 2, players: 2 });
+    expect(view).toMatchObject({ secondsLeft: 3, zoneShrinksIn: 2, humans: 2 });
     expect(view.self).toMatchObject({ hp: 60, shielded: true, outsideZone: true, fire: { cooldown: 0 }, dash: { cooldown: 0.5, secondsLeft: 1.5 } });
   });
   it("orders the scores: by score while playing, by placement at the end", () => {
-    const row = (score: number, placement: number) => ({ eliminations: 0, score, placement });
+    const row = (score: number, placement: number) => ({ name: "Rex", bot: false, eliminations: 0, score, placement, deaths: 0, damageDealt: 0 });
     const ids = (scores: ArenaStateSnapshot["scores"]) => viewMatch(state({ scores }), 1000, "me", self, 1000).scores.map(({ id }) => id);
     expect(ids({ gone: row(5, 0), me: row(10, 0), foe: row(20, 0) })).toEqual(["foe", "me", "gone"]);
     expect(ids({ gone: row(500, 3), me: row(10, 1), foe: row(20, 2) })).toEqual(["me", "foe", "gone"]);
     const { scores } = viewMatch(state({ scores: { gone: row(5, 0), me: row(1, 0) } }), 1000, "me", self, 1000);
     expect(scores).toMatchObject([{ id: "gone", inPlay: false }, { name: "You", isSelf: true, inPlay: true }]);
+  });
+  it("shows everyone's name, and a bot's label once (F5-T01)", () => {
+    const row = (name: string, bot: boolean) => ({ name, bot, eliminations: 0, score: 0, placement: 0, deaths: 0, damageDealt: 0 });
+    const { scores, humans } = viewMatch(state({ players: { me: player(), b1: player({ name: "[BOT] Rex", bot: true }) }, scores: { me: row("Nova", false), b1: row("[BOT] Rex", true) } }), 1000, "me", self, 1000);
+    expect(scores).toMatchObject([{ id: "b1", name: "[BOT] Rex", bot: true }, { name: "You", bot: false }]);
+    expect(humans).toBe(1);
+  });
+  it("takes the results from the match summary, with everyone who left (F5-T02)", () => {
+    const matchId = "0190a000-0000-7000-8000-000000000000";
+    const participant = (id: string, name: string, placement: number) => ({ id, name, bot: name.startsWith("[BOT]"), placement, score: 9, eliminations: 1, deaths: 0, damageDealt: 75 });
+    const summary = { matchId, mode: "ffa", mapId: "arena-01", endReason: "elimination" as const, durationMs: 1000, participants: [participant("me", "Nova", 1), participant("b1", "[BOT] Rex", 2), participant("gone", "Ada", 3)] };
+    const names = (phase: "playing" | "ended", id = matchId) => viewMatch(state({ phase, matchId: id }), 1000, "me", self, 1000, summary).scores.map(({ name, damageDealt }) => [name, damageDealt]);
+    expect(names("ended")).toEqual([["You", 75], ["[BOT] Rex", 75], ["Ada", 75]]);
+    expect(names("playing")).toEqual([]);
+    expect(names("ended", "")).toEqual([]);
+  });
+  it("counts nothing down while a room without bots waits for a second player", () => {
+    const view = (over: Partial<ArenaStateSnapshot>) => viewMatch(state({ phase: "waiting", botsEnabled: false, roomCode: "ABC234", ...over }), 1000, "me", self, 1000);
+    expect(view({ phaseEndsAt: 0 })).toMatchObject({ needsPlayer: true, botsEnabled: false, roomCode: "ABC234" });
+    expect(view({ phaseEndsAt: 1300 })).toMatchObject({ needsPlayer: false, secondsLeft: 10 });
   });
 });
 

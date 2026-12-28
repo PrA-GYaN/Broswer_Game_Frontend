@@ -1,12 +1,13 @@
 import { ARENA_HEIGHT, ARENA_WIDTH, LASER_RANGE, MAX_HP, PICKUP_RADIUS, PLAYER_RADIUS } from "@pragyan0000/arena-game-core";
 import type { ArenaStateSnapshot, PickupKind } from "@pragyan0000/arena-protocol";
 import { Application, Container, Graphics, Text } from "pixi.js";
-import { playerName } from "../names.js";
 import { COLORS, colorOf } from "./colors.js";
 import { fitArena, toWorld, type Viewport } from "./viewport.js";
 
 /** What is drawn of one player this frame. */
 export interface DrawnPlayer {
+  /** Shown below them. A bot's has its label already. */
+  readonly name: string;
   readonly x: number;
   readonly y: number;
   readonly aim: number;
@@ -128,8 +129,8 @@ export class Renderer {
   }
 
   drawPlayers(players: Readonly<Record<string, DrawnPlayer>>, selfId: string, nowMs: number): void {
-    syncViews(this.#playerViews, players, (id) => {
-      const view = new PlayerView(id === selfId ? COLORS.self : colorOf(id), id === selfId ? "You" : playerName(id), id === selfId);
+    syncViews(this.#playerViews, players, (id, { name }) => {
+      const view = new PlayerView(id === selfId ? COLORS.self : colorOf(id), name, id === selfId);
       this.#players.addChild(view);
       return view;
     });

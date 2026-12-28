@@ -9,6 +9,7 @@
       "env": [
         "NEXT_PUBLIC_GAME_SERVER_URL",
         "NEXT_PUBLIC_POSTHOG_KEY",
+        "NEXT_PUBLIC_SIGN_IN_PROVIDERS",
         "VERCEL_ENV",
         "REQUIRE_DEPLOY_ENV",
         "VERCEL_GIT_COMMIT_SHA",

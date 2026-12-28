@@ -8,6 +8,14 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./access": {
+      "types": "./dist/access/index.d.ts",
+      "default": "./dist/access/index.js"
+    },
+    "./redact": {
+      "types": "./dist/access/redact.d.ts",
+      "default": "./dist/access/redact.js"
     }
   },
   "files": [
@@ -22,8 +30,8 @@
   "dependencies": {
     "@colyseus/schema": "5.0.53",
     "@colyseus/sdk": "0.18.10",
-    "@pragyan0000/arena-game-core": "0.5.0",
-    "@pragyan0000/arena-protocol": "0.5.0",
+    "@pragyan0000/arena-game-core": "0.6.0",
+    "@pragyan0000/arena-protocol": "0.6.0",
     "pixi.js": "8.24.0"
   },
   "devDependencies": {

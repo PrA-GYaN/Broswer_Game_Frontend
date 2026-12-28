@@ -1,8 +1,10 @@
 import Link from "next/link";
+import { GuestSession } from "../components/GuestSession";
 
 export default function HomePage() {
   return (
     <main className="page">
+      <GuestSession />
       <h1>Project Arena</h1>
       <p className="lead">A top-down laser arena for 2 to 8 players. Three minutes, a shrinking safe zone, last one standing.</p>
       <p>

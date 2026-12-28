@@ -1,7 +1,9 @@
 import type { GameStatus, GameView } from "@arena/game-client";
 import Link from "next/link";
-import { useEffect, useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { ScoreTable } from "./Hud";
+import { refusalText } from "./refusals";
+import { WAKING_UP, useSlow } from "./useSlow";
 import styles from "./play.module.css";
 
 const LOST: Record<Extract<GameStatus, { kind: "lost" }>["reason"], [title: string, text: string]> = {
@@ -11,32 +13,50 @@ const LOST: Record<Extract<GameStatus, { kind: "lost" }>["reason"], [title: stri
   disconnected: ["You were disconnected", "The connection to the match was closed."],
 };
 
-/** Everything that takes the player's attention away from the arena: connection problems and results (F1-T06, F4-T06, F4-T07). */
-export function StatusPanel({ view: { status, match }, onPlayAgain }: { view: GameView; onPlayAgain: () => void }) {
-  const playAgain = (
+interface Props {
+  view: GameView;
+  /** The same once more. */
+  onRetry: () => void;
+  /** Undefined for a private room: its code only works for one match. */
+  onPlayAgain: (() => void) | undefined;
+  onLeave: () => void;
+}
+
+/** Everything that takes the player's attention away from the arena: connection problems, refusals and results (F1-T06, F4-T06, F4-T07, F5-T08). */
+export function StatusPanel({ view: { status, match }, onRetry, onPlayAgain, onLeave }: Props) {
+  const lobby = (
+    <button className="button" onClick={onLeave}>
+      Back to the lobby
+    </button>
+  );
+  const playAgain = onPlayAgain ? (
     <button className="button" onClick={onPlayAgain}>
       Play again
     </button>
+  ) : (
+    lobby
   );
   switch (status.kind) {
     case "connecting":
       return <Connecting />;
-    case "failed":
+    case "refused": {
+      const { title, text, remedy } = refusalText(status.refusal);
       return (
-        <Panel title="Couldn’t connect" text="The game server didn’t answer. Check your connection and try again.">
-          <button className="button" onClick={onPlayAgain}>
-            Retry
-          </button>
+        <Panel title={title} text={text}>
+          {remedy === "retry" && (
+            <button className="button" onClick={onRetry}>
+              Try again
+            </button>
+          )}
+          {remedy === "refresh" && (
+            <button className="button" onClick={() => window.location.reload()}>
+              Refresh
+            </button>
+          )}
+          {remedy === "lobby" && lobby}
         </Panel>
       );
-    case "outdated":
-      return (
-        <Panel title="A new version is available" text="This page is older than the game server. Refresh it to play.">
-          <button className="button" onClick={() => window.location.reload()}>
-            Refresh
-          </button>
-        </Panel>
-      );
+    }
     case "reconnecting":
       return <Panel title="Connection lost" text={`Reconnecting… Your place is held for ${status.secondsLeft} s.`} />;
     case "lost":
@@ -63,12 +83,7 @@ export function StatusPanel({ view: { status, match }, onPlayAgain }: { view: Ga
 }
 
 function Connecting() {
-  const [slow, setSlow] = useState(false);
-  useEffect(() => {
-    const timer = setTimeout(() => setSlow(true), 5000);
-    return () => clearTimeout(timer);
-  }, []);
-  return <Panel title="Connecting…" text={slow ? "The game server may be waking up. That can take up to a minute." : undefined} />;
+  return <Panel title="Connecting…" text={useSlow() ? WAKING_UP : undefined} />;
 }
 
 function Panel({ title, text, children }: { title: string; text?: string | undefined; children?: ReactNode }) {

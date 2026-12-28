@@ -30,6 +30,14 @@ const nextConfig: NextConfig = {
     NEXT_PUBLIC_RELEASE: process.env.VERCEL_GIT_COMMIT_SHA ?? "",
     NEXT_PUBLIC_VERCEL_ENV: process.env.VERCEL_ENV ?? "",
   },
+  /**
+   * Signing in with Google or GitHub needs cookies on this website's own domain, so its
+   * requests go through here (F5-T06). `fallback`: only what the website doesn't have
+   * itself, such as /api/health. Guests call the game server directly.
+   */
+  async rewrites() {
+    return { beforeFiles: [], afterFiles: [], fallback: gameServerOrigin ? [{ source: "/api/:path*", destination: `${gameServerOrigin}/api/:path*` }] : [] };
+  },
   async headers() {
     return [
       {
