@@ -82,6 +82,19 @@ When the connection drops, or no state has arrived for 5 s, the client tries aga
 
 Messages are **never dropped or reordered**, because a lost patch would corrupt the state. The only exception is a closed connection, which loses what was still being sent, as a real one does. The handshake itself is not delayed.
 
+## 3D mode (`src/fps`)
+
+`MatchGame` has what both modes share: the connection, the ticks, the server's clock and the debug numbers. `Game` is Classic and `Game3d` is 3D. The page loads only the one it needs, so Classic comes without Three.js and 3D without PixiJS.
+
+The netcode is the same idea with a third axis:
+
+- **Prediction (`Predictor3d`)** runs `game-core`'s `stepWithActions3d`, with jumps, ramps, ammo and reloading. Players don't block each other in 3D, so on a steady connection there are no corrections at all. The mouse turns the camera in the same frame, and never waits for a tick.
+- **Bullets (`BulletTracks3d`)** follow `game-core`'s `bulletAt3d`, which has drag and gravity. The client knows the map, so it works out where each path meets a wall and draws nothing beyond. The server lets bullets start at the eye. On screen the player's own start at the gun, and move over to the real path within about 100 ms.
+- There is no `viewTick`, because there is no laser: the server never rewinds in 3D.
+- Someone who is out keeps looking around from where they fell.
+
+Everything is made in code: models, textures and sounds. All shaders are compiled while the player is still connecting, because compiling one during a match stops the picture.
+
 ## Debug overlay
 
 Two of its numbers are estimates, since the server doesn't send them:
@@ -94,3 +107,5 @@ Two of its numbers are estimates, since the server doesn't send them:
 `__tests__/smoothness.test.ts` checks every frame of a player walking for 2 minutes at 60 Hz. With 150 ms RTT and 30 ms jitter, over 99 % of frames move within 20 % of an even step, with no underruns. With 2 % stalls players hesitate during the stalls: a stall adds 150 ms, and the buffer holds 120.
 
 `__tests__/weapons.test.ts` fires every gun for 40 s at `?rtt=150&jitter=30&stall=2`, against a server that runs `game-core`'s own bullets. Over 97 % of the bullet steps between two frames are even.
+
+`__tests__/fps-netcode.test.ts` does the 3D mode: 12 s of running, jumping, ramps and walls at a steady 150 ms need no correction, and with 30 ms jitter fewer than 5 % of the states move the player by more than 1 unit.

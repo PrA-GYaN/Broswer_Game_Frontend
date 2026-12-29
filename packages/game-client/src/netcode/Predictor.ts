@@ -2,12 +2,12 @@ import { createState, gunOf, stepWithActions, type GameState, type PlayerInput, 
 import { Action, type ArenaStateSnapshot, type InputMsg } from "@pragyan0000/arena-protocol";
 
 /** Unconfirmed inputs kept, at most: 4 s. Older ones will never be confirmed. */
-const MAX_PENDING = 120;
+export const MAX_PENDING = 120;
 /**
  * An action is also sent this many ticks before the client thinks it is ready. The
  * server may apply the input a little later than predicted, and would then accept it.
  */
-const EARLY_ACTION_TICKS = 3;
+export const EARLY_ACTION_TICKS = 3;
 
 export interface Correction {
   /** Where the prediction was, minus where it is now. */

@@ -6,6 +6,7 @@ import { useState } from "react";
 import { LoadProblem, Loading } from "../../../components/LoadStatus";
 import { SiteNav } from "../../../components/SiteNav";
 import { formatDate, formatNumber, formatRating, formatRatingChange } from "../../../lib/format";
+import { MODES, modeName } from "../../../lib/modes";
 import { readApi } from "../../../lib/read-api";
 import { useLoad } from "../../../lib/useLoad";
 
@@ -44,10 +45,12 @@ export function Profile({ username }: { username: string }) {
 }
 
 function Stats({ profile: { ratings, stats } }: { profile: ProfileResponse }) {
-  // One mode so far.
-  const rating = ratings[0];
+  const ratingIn = (mode: string) => ratings.find((each) => each.mode === mode)?.rating;
   const facts: ReadonlyArray<readonly [name: string, value: string]> = [
-    ["Rating", rating ? formatRating(rating.rating) : "Not rated yet"],
+    ...MODES.map((mode) => {
+      const rating = ratingIn(mode);
+      return [`Rating, ${modeName(mode)}`, rating === undefined ? "Not rated yet" : formatRating(rating)] as const;
+    }),
     ["Matches", formatNumber(stats.matches)],
     ["Wins", formatNumber(stats.wins)],
     ["Avg. place", stats.averagePlacement === null ? "–" : stats.averagePlacement.toFixed(1)],
@@ -100,6 +103,7 @@ function History({ username, first }: { username: string; first: MatchHistoryRes
             <thead>
               <tr>
                 <th scope="col">Played</th>
+                <th scope="col">Mode</th>
                 <th scope="col">Place</th>
                 <th scope="col">Kills</th>
                 <th scope="col">Damage</th>
@@ -130,13 +134,14 @@ function History({ username, first }: { username: string; first: MatchHistoryRes
   );
 }
 
-function MatchRow({ match: { matchId, endedAt, participants, you } }: { match: PlayedMatch }) {
+function MatchRow({ match: { matchId, mode, endedAt, participants, you } }: { match: PlayedMatch }) {
   const own = participants.find(({ id }) => id === you);
   return (
     <tr>
       <th scope="row">
         <Link href={`/match/${matchId}`}>{formatDate(endedAt)}</Link>
       </th>
+      <td>{modeName(mode)}</td>
       <td>
         {own?.placement} of {participants.length}
       </td>

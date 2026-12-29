@@ -1,11 +1,17 @@
 /** Sessions, names, game tokens, refusals and the read APIs. Without the game itself, so that every page can load it. */
 export {
   API_ERRORS,
+  CORE_MODE,
+  DEFAULT_GUN,
+  DEFAULT_MODE,
   DISPLAY_NAME_MAX,
   DISPLAY_NAME_MIN,
+  FPS_MODE,
   LEADERBOARD_PERIODS,
+  gunSchema,
   roomCodeSchema,
   roomSharePath,
+  type GameMode,
   type LeaderboardPeriod,
   type LeaderboardResponse,
   type MatchDetail,

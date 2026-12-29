@@ -2,6 +2,7 @@ import { ARENA_HEIGHT, ARENA_WIDTH, LASER_RANGE, MAX_HP, PICKUP_RADIUS, PLAYER_R
 import type { ArenaStateSnapshot, PickupKind } from "@pragyan0000/arena-protocol";
 import { Application, Container, Graphics, Text } from "pixi.js";
 import type { DrawnBullet, Impact } from "../netcode/BulletTracks.js";
+import type { ArenaRenderer } from "./ArenaRenderer.js";
 import { COLORS, colorOf } from "./colors.js";
 import { fitArena, toWorld, type Viewport } from "./viewport.js";
 import { BULLET_LOOKS, WEAPON_LOOKS } from "./weapons.js";
@@ -43,7 +44,7 @@ interface Effect {
  * Draws the arena with PixiJS (F1-T01, F1-T02, F4-T01, F4-T02, F4-T04, F4-T05).
  * It draws what it is given, in world units, and decides nothing.
  */
-export class Renderer {
+export class Renderer implements ArenaRenderer {
   readonly #host: HTMLElement;
   readonly #app = new Application();
   readonly #world = new Container();

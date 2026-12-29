@@ -18,6 +18,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { JoinAccess } from "../src/access/PlayerAccess.js";
 import { RefusedError } from "../src/access/refusal.js";
 import { ArenaConnection, type JoinTarget } from "../src/net/ArenaConnection.js";
+import { CLASSIC_WIRE } from "../src/net/wire.js";
 
 /** The rooms refuse with these codes, one after the other, and then keep to the last. */
 function join(target: JoinTarget, codes: ReadonlyArray<number | undefined>, access: Partial<JoinAccess> = {}, weapon: Weapon = "laser") {
@@ -32,9 +33,10 @@ function join(target: JoinTarget, codes: ReadonlyArray<number | undefined>, acce
   const sdk = { auth, joinOrCreate: refuse("joinOrCreate"), create: refuse("create"), joinById: refuse("joinById") };
   const connection = new ArenaConnection(
     sdk as unknown as ConstructorParameters<typeof ArenaConnection>[0],
-    { gameToken: async () => `token-${tokens}`, renewGameToken: async () => `token-${++tokens}`, findRoom: async () => "room-1", ...access },
+    { gameToken: async () => `token-${tokens}`, renewGameToken: async () => `token-${++tokens}`, findRoom: async () => ({ roomId: "room-1", mode: "ffa" }), ...access },
     { rttMs: 0, jitterMs: 0, stallPercent: 0 },
-    {} as ConstructorParameters<typeof ArenaConnection>[3],
+    CLASSIC_WIRE,
+    {} as ConstructorParameters<typeof ArenaConnection>[4],
   );
   return { calls, connection, joined: connection.join(target, weapon) };
 }
@@ -64,7 +66,7 @@ describe("refusals", () => {
     let asked = 0;
     const findRoom = async () => {
       if (asked++ === 0) throw new RefusedError({ reason: "unauthorized" });
-      return "room-1";
+      return { roomId: "room-1", mode: "ffa" };
     };
     const { calls, joined } = join(CODE, [BANNED_CODE], { findRoom });
     await expect(joined).rejects.toMatchObject({ refusal: { reason: "banned" } });
@@ -135,9 +137,10 @@ describe("in the room", () => {
     const events = Object.fromEntries(["sent", "received", "joined", "state", "summary", "bulletsStarted", "bulletsEnded", "rtt", "dropped", "reconnected", "left"].map((name) => [name, vi.fn()]));
     const connection = new ArenaConnection(
       { auth: { token: "" }, joinOrCreate: async () => room } as unknown as ConstructorParameters<typeof ArenaConnection>[0],
-      { gameToken, renewGameToken: gameToken, findRoom: async () => "room-1" },
+      { gameToken, renewGameToken: gameToken, findRoom: async () => ({ roomId: "room-1", mode: "ffa" }) },
       { rttMs: 0, jitterMs: 0, stallPercent: 0 },
-      events as unknown as ConstructorParameters<typeof ArenaConnection>[3],
+      CLASSIC_WIRE,
+      events as unknown as ConstructorParameters<typeof ArenaConnection>[4],
     );
     await connection.join(PUBLIC, "laser");
     return { on, pings, events, gameToken, connection };

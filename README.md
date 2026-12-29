@@ -4,7 +4,7 @@ The browser side of Project Arena, a real-time multiplayer arena game: the Next.
 
 The game server, shared game rules and message formats live in the backend repository, [Broswer_Game_Backend](https://github.com/PrA-GYaN/Broswer_Game_Backend).
 
-**Status:** Sprint F7 (backend Sprint 7): before a match, each player picks the laser or one of four guns. A visitor is a guest with a name of their choice, plays complete matches with other players and labelled bots, and can invite friends to a private room. Guests who sign in with Google or GitHub keep their matches and rating. Sign-in is built, but hidden until the providers are set up.
+**Status:** Sprints F8 and F9 (backend Sprint 8): there are two modes, 3D in first person, which is offered first, and Classic, seen from above. Before a match, each player picks one of four guns, or in Classic the laser. A visitor is a guest with a name of their choice, plays complete matches with other players and labelled bots, and can invite friends to a private room. Guests who sign in with Google or GitHub keep their matches and rating. Sign-in is built, but hidden until the providers are set up.
 
 ## Local development
 
@@ -20,7 +20,12 @@ To play against a local game server, start it from the backend repository (its R
 
 ## Playing and testing
 
-`/play` starts with a lobby: choose a name and a weapon, then the public arena, a new private room, or the code of one. Bots fill the public arena, so one player is enough. WASD moves, the mouse aims and fires, Space dashes, Shift shields (laser only) and R reloads (guns only). The button at the bottom right switches the sound off.
+`/play` starts with a lobby: choose a name, a mode and a weapon, then the public arena, a new private room, or the code of one. Bots fill the public arena, so one player is enough. A room code knows its own mode.
+
+- **3D:** click "Take control" to give the game the mouse, and press Esc to get it back. The mouse looks around and fires, WASD moves, Space jumps and R reloads. It needs WebGL 2.
+- **Classic:** WASD moves, the mouse aims and fires, Space dashes, Shift shields (laser only) and R reloads (guns only).
+
+The button at the bottom right switches the sound off.
 
 | In the URL | What it does |
 |---|---|
@@ -45,9 +50,9 @@ How it all works is in [docs/netcode.md](docs/netcode.md).
 
 | Page | What it shows |
 |---|---|
-| `/` | How many people are playing (without bots) and the top 10 |
-| `/leaderboard?period=weekly&page=2` | By rating of all time (`global`), or by this week's points. Accounts only |
-| `/u/<username>` | An account's rating, stats and matches |
+| `/` | How many people are playing (without bots) and the top 10 of the 3D mode |
+| `/leaderboard?mode=ffa&period=weekly&page=2` | Of one mode, `fps` (3D) or `ffa` (Classic): by rating of all time (`global`), or by this week's points. Accounts only |
+| `/u/<username>` | An account's rating in each mode, stats and matches |
 | `/match/<id>` | One finished match. The results of a match link to it |
 
 Browsers ask the game server for this data themselves (`packages/game-client/src/access/ReadApi.ts`): it limits requests per address, and all visitors would share the website's.
@@ -67,6 +72,7 @@ Browsers ask the game server for this data themselves (`packages/game-client/src
 ```
 apps/web/              Next.js website (Vercel)
 packages/game-client/  browser game: rendering, input, prediction, interpolation
+                       src/fps is the 3D mode, with an entry point of its own
 docs/netcode.md        how the client hides latency
 packages/config/       shared TypeScript, lint and environment-check config
 ```

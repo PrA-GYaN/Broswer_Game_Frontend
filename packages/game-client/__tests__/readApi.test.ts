@@ -20,9 +20,9 @@ describe("ReadApi", () => {
   it("asks for one page of a leaderboard", async () => {
     const board = { mode: "ffa", period: "weekly", page: 2, limit: 20, total: 21, entries: [{ rank: 21, username: "ada-123456", name: "Ada", score: 7 }] };
     const { calls, api } = setup(() => Response.json(board));
-    expect(await api.leaderboard({ period: "weekly", page: 2 })).toEqual(board);
-    await api.leaderboard({ period: "global", limit: 10 });
-    expect(calls).toEqual(["/api/leaderboard?period=weekly&page=2", "/api/leaderboard?period=global&page=1&limit=10"]);
+    expect(await api.leaderboard({ mode: "ffa", period: "weekly", page: 2 })).toEqual(board);
+    await api.leaderboard({ mode: "fps", period: "global", limit: 10 });
+    expect(calls).toEqual(["/api/leaderboard?mode=ffa&period=weekly&page=2", "/api/leaderboard?mode=fps&period=global&page=1&limit=10"]);
   });
 
   it("goes on after the cursor in a match history, and takes a username in any case", async () => {

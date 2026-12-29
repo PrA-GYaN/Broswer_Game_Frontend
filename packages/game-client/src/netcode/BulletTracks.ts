@@ -14,9 +14,9 @@ import { ARENA_HEIGHT, ARENA_WIDTH, GUNS, PLAYER_RADIUS, TICK_MS, bulletDistance
 import type { BulletEnd, BulletStart } from "@pragyan0000/arena-protocol";
 
 /** The step from where a bullet is drawn to where the server has it fades by half in this time. */
-const BLEND_HALF_LIFE_MS = 25;
+export const BLEND_HALF_LIFE_MS = 25;
 /** On top of the round trip: how long an own bullet that touches somebody on screen waits for the server's word. */
-const VERDICT_MARGIN_MS = 100;
+export const VERDICT_MARGIN_MS = 100;
 
 interface Point {
   readonly x: number;

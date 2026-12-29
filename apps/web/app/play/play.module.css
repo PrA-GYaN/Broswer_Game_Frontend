@@ -467,3 +467,57 @@
 .invite strong {
   letter-spacing: 0.15em;
 }
+
+.sensitivity {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.75rem;
+}
+
+.sensitivity output {
+  min-width: 2ch;
+  font-variant-numeric: tabular-nums;
+}
+
+.crosshair {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 6px;
+  height: 6px;
+  border: 1px solid rgb(8 11 20 / 0.8);
+  border-radius: 50%;
+  background: #fff;
+  translate: -50% -50%;
+  pointer-events: none;
+}
+
+/* Four short strokes around the crosshair, for a moment after a hit. */
+.hitMarker {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 26px;
+  height: 26px;
+  translate: -50% -50%;
+  rotate: 45deg;
+  background:
+    linear-gradient(#fff, #fff) top / 2px 8px no-repeat,
+    linear-gradient(#fff, #fff) bottom / 2px 8px no-repeat,
+    linear-gradient(#fff, #fff) left / 8px 2px no-repeat,
+    linear-gradient(#fff, #fff) right / 8px 2px no-repeat;
+  opacity: 0;
+  pointer-events: none;
+  animation: hit 220ms ease-out;
+}
+
+@keyframes hit {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}

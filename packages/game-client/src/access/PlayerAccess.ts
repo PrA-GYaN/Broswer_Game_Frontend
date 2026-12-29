@@ -10,7 +10,7 @@
  *
  * Tokens stay in here: never log them, and never put them in a URL.
  */
-import { displayNameSchema, gameTokenResponseSchema, roomLookupResponseSchema } from "@pragyan0000/arena-protocol";
+import { displayNameSchema, gameTokenResponseSchema, roomLookupResponseSchema, type RoomLookupResponse } from "@pragyan0000/arena-protocol";
 import { accepted, jsonOf, request } from "./http.js";
 import { RefusedError, refusalOfResponse } from "./refusal.js";
 
@@ -115,13 +115,16 @@ export class PlayerAccess {
     return this.gameToken();
   }
 
-  /** The id of the private room with this code. */
-  async findRoom(code: string): Promise<string> {
+  /** The id of the private room with this code, and the mode it plays. */
+  async findRoom(code: string): Promise<RoomLookupResponse> {
     const response = await this.#request(`${this.#gameServer}/api/rooms/${encodeURIComponent(code)}`, {
       headers: { authorization: `Bearer ${await this.gameToken()}` },
       credentials: "omit",
     });
-    return roomLookupResponseSchema.parse(await accepted(response)).roomId;
+    const room = roomLookupResponseSchema.safeParse(await accepted(response));
+    // The server is of another version than this page.
+    if (!room.success) throw new RefusedError({ reason: "outdated" });
+    return room.data;
   }
 
   /**

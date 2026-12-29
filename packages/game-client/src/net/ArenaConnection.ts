@@ -1,26 +1,17 @@
 import { ColyseusSDK, type Room } from "@colyseus/sdk";
 import {
-  ARENA_ROOM,
   BULLET_END_MESSAGE,
   BULLET_START_MESSAGE,
-  CORE_MODE,
   INPUT_MESSAGE,
   MATCH_SUMMARY_MESSAGE,
   PING_MESSAGE,
   PONG_MESSAGE,
-  PRIVATE_ARENA_ROOM,
   RECONNECTION_WINDOW_S,
   arenaJoinOptions,
-  arenaStateSchema,
-  bulletEndMsgSchema,
-  bulletStartMsgSchema,
   matchSummarySchema,
   privateHostOptions,
   privateJoinOptions,
-  type ArenaStateSnapshot,
-  type BulletEnd,
-  type BulletStart,
-  type InputMsg,
+  roomsOf,
   type MatchSummary,
   type PingMsg,
   type Weapon,
@@ -28,6 +19,7 @@ import {
 import type { JoinAccess } from "../access/PlayerAccess.js";
 import { RefusedError, refusalOfJoin } from "../access/refusal.js";
 import type { LatencySettings } from "../config.js";
+import type { Wire } from "./wire.js";
 import { tapTransport, type TappableConnection, type TransportCounters } from "./tapTransport.js";
 
 /** Close codes of the game server. The SDK has them, but doesn't export them. */
@@ -41,25 +33,25 @@ const SILENCE_MS = 5000;
 /** A reconnection attempt that takes longer than this is given up for a new one. */
 const ATTEMPT_TIMEOUT_MS = 4000;
 
-/** Which room to join. */
+/** Which room to join, among those of the game's mode. */
 export type JoinTarget =
   | { readonly kind: "public" }
   /** A new private room. Its code is then in the state. */
   | { readonly kind: "host"; readonly bots: boolean }
-  /** The private room with this code. */
+  /** The private room with this code. JoinAccess.findRoom says beforehand which mode it plays. */
   | { readonly kind: "code"; readonly code: string };
 
 /** Why the player is no longer in the room. */
 export type LeaveReason = "left" | "slot-lost" | "kicked" | "server-restart" | "disconnected";
 
-export interface ConnectionEvents extends TransportCounters {
+export interface ConnectionEvents<State, Start, End> extends TransportCounters {
   joined(sessionId: string): void;
-  state(snapshot: ArenaStateSnapshot): void;
+  state(snapshot: State): void;
   /** The final result, once, when the match ends. */
   summary(summary: MatchSummary): void;
   /** The bullets fired, and those that ended, in one tick. */
-  bulletsStarted(bullets: readonly BulletStart[]): void;
-  bulletsEnded(bullets: readonly BulletEnd[]): void;
+  bulletsStarted(bullets: readonly Start[]): void;
+  bulletsEnded(bullets: readonly End[]): void;
   rtt(ms: number): void;
   /** The connection dropped. The server holds the slot until `deadlineMs` (performance.now()). */
   dropped(deadlineMs: number): void;
@@ -68,11 +60,12 @@ export interface ConnectionEvents extends TransportCounters {
 }
 
 /** The arena room as the game sees it: joining, pings, reconnection and leaving (F1-T05, F2-T04, F4-T07). */
-export class ArenaConnection {
+export class ArenaConnection<State, Start, End> {
   readonly #sdk: Pick<ColyseusSDK, "auth" | "joinOrCreate" | "create" | "joinById">;
   readonly #access: JoinAccess;
   readonly #latency: LatencySettings;
-  readonly #events: ConnectionEvents;
+  readonly #wire: Wire<State, Start, End>;
+  readonly #events: ConnectionEvents<State, Start, End>;
   #room: Room | undefined;
   #disposed = false;
   #lastStateAt = 0;
@@ -84,10 +77,11 @@ export class ArenaConnection {
   #deadlineTimer: ReturnType<typeof setTimeout> | undefined;
   #attemptTimer: ReturnType<typeof setTimeout> | undefined;
 
-  constructor(sdk: string | Pick<ColyseusSDK, "auth" | "joinOrCreate" | "create" | "joinById">, access: JoinAccess, latency: LatencySettings, events: ConnectionEvents) {
+  constructor(sdk: string | Pick<ColyseusSDK, "auth" | "joinOrCreate" | "create" | "joinById">, access: JoinAccess, latency: LatencySettings, wire: Wire<State, Start, End>, events: ConnectionEvents<State, Start, End>) {
     this.#sdk = typeof sdk === "string" ? new ColyseusSDK(sdk) : sdk;
     this.#access = access;
     this.#latency = latency;
+    this.#wire = wire;
     this.#events = events;
   }
 
@@ -115,7 +109,7 @@ export class ArenaConnection {
     room.onMessage(PING_MESSAGE, ({ id }: PingMsg) => room.send(PONG_MESSAGE, { id }));
     room.onStateChange((state: { toJSON(): unknown }) => {
       this.#lastStateAt = performance.now();
-      this.#events.state(arenaStateSchema.parse(state.toJSON()));
+      this.#events.state(this.#wire.state.parse(state.toJSON()));
     });
     room.onMessage(MATCH_SUMMARY_MESSAGE, (message: unknown) => {
       const summary = matchSummarySchema.safeParse(message);
@@ -123,8 +117,8 @@ export class ArenaConnection {
       if (summary.success) this.#events.summary(summary.data);
       else console.warn("The match summary can't be read:", summary.error.message);
     });
-    room.onMessage(BULLET_START_MESSAGE, (message: unknown) => this.#events.bulletsStarted(bulletStartMsgSchema.parse(message)));
-    room.onMessage(BULLET_END_MESSAGE, (message: unknown) => this.#events.bulletsEnded(bulletEndMsgSchema.parse(message)));
+    room.onMessage(BULLET_START_MESSAGE, (message: unknown) => this.#events.bulletsStarted(this.#wire.bulletStarts.parse(message)));
+    room.onMessage(BULLET_END_MESSAGE, (message: unknown) => this.#events.bulletsEnded(this.#wire.bulletEnds.parse(message)));
     room.onDrop(() => this.#onDrop());
     room.onReconnect(() => this.#onReconnect());
     room.onLeave((code) => this.#onLeave(code));
@@ -133,7 +127,7 @@ export class ArenaConnection {
     this.#pingTimer = setInterval(() => this.#everySecond(), PING_INTERVAL_MS);
   }
 
-  sendInput(input: InputMsg): void {
+  sendInput(input: { readonly seq: number }): void {
     this.#room?.send(INPUT_MESSAGE, input);
   }
 
@@ -162,13 +156,14 @@ export class ArenaConnection {
   }
 
   async #enter(target: JoinTarget, weapon: Weapon): Promise<Room> {
+    const { mode } = this.#wire;
     switch (target.kind) {
       case "public":
-        return this.#sdk.joinOrCreate(ARENA_ROOM, arenaJoinOptions(CORE_MODE, weapon));
+        return this.#sdk.joinOrCreate(roomsOf(mode).public, arenaJoinOptions(mode, weapon));
       case "host":
-        return this.#sdk.create(PRIVATE_ARENA_ROOM, privateHostOptions(target.bots, CORE_MODE, weapon));
+        return this.#sdk.create(roomsOf(mode).private, privateHostOptions(target.bots, mode, weapon));
       case "code":
-        return this.#sdk.joinById(await this.#access.findRoom(target.code), privateJoinOptions(target.code, weapon));
+        return this.#sdk.joinById((await this.#access.findRoom(target.code)).roomId, privateJoinOptions(target.code, weapon));
     }
   }
 

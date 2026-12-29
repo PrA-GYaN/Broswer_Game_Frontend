@@ -2,7 +2,7 @@
   "name": "@arena/game-client",
   "version": "0.0.0",
   "private": true,
-  "description": "PixiJS renderer, input, prediction, interpolation.",
+  "description": "PixiJS and Three.js renderers, input, prediction, interpolation.",
   "type": "module",
   "exports": {
     ".": {
@@ -12,6 +12,10 @@
     "./access": {
       "types": "./dist/access/index.d.ts",
       "default": "./dist/access/index.js"
+    },
+    "./fps": {
+      "types": "./dist/fps/index.d.ts",
+      "default": "./dist/fps/index.js"
     },
     "./redact": {
       "types": "./dist/access/redact.d.ts",
@@ -30,13 +34,15 @@
   "dependencies": {
     "@colyseus/schema": "5.0.53",
     "@colyseus/sdk": "0.18.10",
-    "@pragyan0000/arena-game-core": "0.8.0",
-    "@pragyan0000/arena-protocol": "0.8.0",
-    "pixi.js": "8.24.0"
+    "@pragyan0000/arena-game-core": "0.9.0",
+    "@pragyan0000/arena-protocol": "0.9.0",
+    "pixi.js": "8.24.0",
+    "three": "0.188.0"
   },
   "devDependencies": {
     "@arena/config": "workspace:*",
     "@types/node": "26.6.12",
+    "@types/three": "0.188.0",
     "eslint": "10.17.0",
     "typescript": "6.0.3",
     "vitest": "5.1.2"

@@ -1,5 +1,5 @@
 /**
- * Real matches in real browsers (F1 to F7), against a game server on
+ * Real matches in real browsers (F1 to F9), against a game server on
  * NEXT_PUBLIC_GAME_SERVER_URL. Runs with E2E_GAME_SERVER=1. They run one after
  * the other, because every page draws the arena.
  */
@@ -14,7 +14,7 @@ const framesOf = new WeakMap<Page, { sent: number; received: number }>();
 
 type WeaponName = "Laser" | "Pistol" | "SMG" | "Shotgun" | "Sniper";
 
-/** A new visitor on the page before the match. */
+/** A new visitor on the page before a match, of Classic unless they are invited to a room. */
 async function visit(browser: Browser, query = "", weapon: WeaponName = "Laser"): Promise<Page> {
   const page = await (await browser.newContext()).newPage();
   const frames = { sent: 0, received: 0 };
@@ -24,6 +24,7 @@ async function visit(browser: Browser, query = "", weapon: WeaponName = "Laser")
     socket.on("framereceived", () => frames.received++);
   });
   await page.goto(`/play?debug=1${query}`);
+  if (!query.includes("room=")) await page.getByRole("radio", { name: "Classic" }).check();
   await page.getByRole("radio", { name: weapon }).check();
   return page;
 }
@@ -269,6 +270,7 @@ test("a network that stalls for 1.5 s and then delivers everything at once doesn
     server.onMessage((message) => pass(() => socket.send(message)));
   });
   await a.goto("/play?debug=1");
+  await a.getByRole("radio", { name: "Classic" }).check();
   const b = await visit(browser, `&room=${await host(a)}`);
   await joinInvitation(b);
   await Promise.all([inPhase(a, "playing"), inPhase(b, "playing")]);
@@ -415,7 +417,7 @@ test("a guest who signs in keeps their match and rating, also after a refresh an
     return page.locator(".facts").innerText();
   };
   const facts = await profile(a);
-  expect(facts).toMatch(/Rating\s+\d+\.\d/);
+  expect(facts).toMatch(/Rating, Classic\s+\d+\.\d/);
   expect(facts).toMatch(/Wins\s+1/);
   await a.reload();
   await expect(a.locator(".facts")).toBeVisible();
@@ -423,7 +425,7 @@ test("a guest who signs in keeps their match and rating, also after a refresh an
 
   // The leaderboards have them, by name.
   for (const period of ["global", "weekly"]) {
-    await a.goto(`/leaderboard?period=${period}`);
+    await a.goto(`/leaderboard?mode=ffa&period=${period}`);
     await expect(a.getByRole("rowheader", { name: `${login} (you)` })).toBeVisible();
   }
 
@@ -447,4 +449,59 @@ test("the website forwards /api to the game server, except what it has itself (F
   const response = await request.post("/api/game-token");
   expect(response.status()).toBe(401);
   expect(await response.json()).toMatchObject({ error: "unauthorized" });
+});
+
+test("3D: two browsers move, jump, fire, reload and see each other on a poor connection (F8, F9)", async ({ browser }) => {
+  const open = async (query: string) => {
+    const page = await (await browser.newContext()).newPage();
+    await page.goto(`/play?debug=1${query}`);
+    return page;
+  };
+  const a = await open(POOR);
+  await a.getByRole("radio", { name: "3D" }).check();
+  await a.getByRole("radio", { name: "SMG" }).check();
+  // Without the simulator, which would still be holding the message that B leaves when the page is gone.
+  const b = await open(`&room=${await host(a)}`);
+  await expect(b.getByText("This room plays 3D.")).toBeVisible();
+  await expect(b.getByRole("radio", { name: "Laser" })).toHaveCount(0);
+  await joinInvitation(b);
+  await a.getByRole("button", { name: "Take control" }).click();
+  await expect(a.locator("main")).toHaveAttribute("data-locked", "true");
+  await Promise.all([inPhase(a, "playing"), inPhase(b, "playing")]);
+
+  const place = async (page: Page, who: "self" | "other") => (await page.getByTestId(`position-${who}`).innerText()).split(",").map(Number) as [number, number, number];
+  const apart = (p: readonly number[], q: readonly number[]) => Math.hypot(...p.map((n, i) => n - q[i]!));
+  // Some ways from the start may be blocked by a wall, but not all.
+  let furthest = 0;
+  for (const key of ["KeyW", "KeyD", "KeyS", "KeyA"]) {
+    const from = await place(a, "self");
+    await a.keyboard.down(key);
+    await a.waitForTimeout(700);
+    await a.keyboard.up(key);
+    await a.waitForTimeout(300);
+    furthest = Math.max(furthest, apart(from, await place(a, "self")));
+    if (furthest > 100) break;
+  }
+  expect(furthest).toBeGreaterThan(100);
+  await a.keyboard.press("Space");
+  await expect.poll(async () => (await place(a, "self"))[1], { intervals: [30] }).toBeGreaterThan(10);
+  await expect.poll(async () => apart(await place(a, "self"), await place(b, "other")), { timeout: 5000 }).toBeLessThan(1);
+
+  const left = async () => Number(/(\d+) \/ \d+/.exec(await a.getByTestId("ammo").innerText())?.[1]);
+  const full = await left();
+  await a.mouse.down();
+  await expect.poll(left).toBeLessThan(full);
+  await a.mouse.up();
+  const rest = await left();
+  await a.waitForTimeout(1000);
+  // The server has counted the same shots. One more may have left between the look and the release.
+  expect(rest - (await left())).toBeLessThanOrEqual(1);
+  await a.keyboard.press("KeyR");
+  await expect.poll(left, { timeout: 6000 }).toBe(full);
+
+  await leave(b);
+  await expect(a.getByRole("heading", { name: "You won!" })).toBeVisible();
+  // The results need the mouse.
+  await expect(a.locator("main")).toHaveAttribute("data-locked", "false");
+  await leave(a);
 });

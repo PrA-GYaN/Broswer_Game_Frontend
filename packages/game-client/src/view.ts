@@ -2,7 +2,7 @@
  * What the page shows around the canvas: connection, HUD, results and the debug
  * numbers. Everything about the match comes from the server's state (F4-T03).
  */
-import { DASH_COOLDOWN_TICKS, MAX_HP, SHIELD_COOLDOWN_TICKS, TICK_RATE, fireIntervalOf, gunOf, isOutsideZone, isShielded, type PlayerState } from "@pragyan0000/arena-game-core";
+import { DASH_COOLDOWN_TICKS, MAX_HP, SHIELD_COOLDOWN_TICKS, TICK_RATE, fireIntervalOf, gunOf, isOutsideZone, isShielded, type GunProfile, type PlayerState } from "@pragyan0000/arena-game-core";
 import type { ArenaStateSnapshot, MatchPhase, MatchSummary, Weapon } from "@pragyan0000/arena-protocol";
 import { colorOf, COLORS } from "./render/colors.js";
 import type { Refusal } from "./access/refusal.js";
@@ -43,7 +43,8 @@ export interface SelfView {
   /** Undefined for the laser, which needs none. */
   readonly ammo: AmmoView | undefined;
   readonly fire: AbilityView;
-  readonly dash: AbilityView;
+  /** Undefined in the 3D mode, which has none. */
+  readonly dash: AbilityView | undefined;
   /** Undefined for a player with a gun, who has none. */
   readonly shield: AbilityView | undefined;
 }
@@ -101,7 +102,7 @@ export interface DebugView {
   readonly messagesIn: number;
   readonly messagesOut: number;
   /** Where each player is drawn, by session id. */
-  readonly positions: ReadonlyArray<{ readonly id: string; readonly name: string; readonly isSelf: boolean; readonly x: number; readonly y: number }>;
+  readonly positions: ReadonlyArray<{ readonly id: string; readonly name: string; readonly isSelf: boolean; readonly x: number; readonly y: number; readonly z?: number }>;
 }
 
 export interface GameView {
@@ -109,16 +110,50 @@ export interface GameView {
   /** The last state received. Stays after the room has closed, so that the results can still be read. */
   readonly match: MatchView | undefined;
   readonly debug: DebugView | undefined;
+  /** Only in the 3D mode. */
+  readonly aim?: AimView | undefined;
+}
+
+export interface AimView {
+  /** Whether the mouse and the keys control the player. */
+  readonly locked: boolean;
+  /** Bullets of theirs that have hit somebody so far, for the hit marker. */
+  readonly hits: number;
+}
+
+/** What the states of both modes have in common. */
+export interface MatchState extends Pick<ArenaStateSnapshot, "serverTick" | "phase" | "phaseEndsAt" | "matchId" | "botsEnabled" | "roomCode" | "scores"> {
+  readonly zone: { readonly shrinksAt: number };
+  readonly players: Readonly<Record<string, { readonly bot: boolean; readonly alive: boolean; readonly weapon: Weapon }>>;
 }
 
 const secondsUntil = (tick: number, now: number) => Math.max(0, Math.ceil((tick - now) / TICK_RATE));
 
 /**
- * `tick` is the server's current tick as estimated. `self` is the predicted player,
+ * Classic. `tick` is the server's current tick as estimated. `self` is the predicted player,
  * so that the cooldowns react at once; their HP is always the server's.
  * Once the match has ended, the scores are the ones of its `summary`.
  */
 export function viewMatch(state: ArenaStateSnapshot, tick: number, selfId: string, self: PlayerState | undefined, predictedTick: number, summary?: MatchSummary): MatchView {
+  return viewMatchWith(
+    self && {
+      ...armed(self, predictedTick),
+      hp: self.hp,
+      maxHp: MAX_HP,
+      alive: self.alive,
+      shielded: isShielded(self, predictedTick),
+      outsideZone: state.phase === "playing" && self.alive && isOutsideZone(state.zone, self),
+      dash: ability(self.dashReadyAt, predictedTick, DASH_COOLDOWN_TICKS),
+    },
+    state,
+    tick,
+    selfId,
+    summary,
+  );
+}
+
+/** Everything but the player's own numbers, which depend on the mode. */
+export function viewMatchWith(self: SelfView | undefined, state: MatchState, tick: number, selfId: string, summary?: MatchSummary): MatchView {
   const { zone, phase } = state;
   return {
     phase,
@@ -128,15 +163,7 @@ export function viewMatch(state: ArenaStateSnapshot, tick: number, selfId: strin
     needsPlayer: phase === "waiting" && state.phaseEndsAt === 0,
     botsEnabled: state.botsEnabled,
     roomCode: state.roomCode,
-    self: self && {
-      ...armed(self, predictedTick),
-      hp: self.hp,
-      maxHp: MAX_HP,
-      alive: self.alive,
-      shielded: isShielded(self, predictedTick),
-      outsideZone: phase === "playing" && self.alive && isOutsideZone(zone, self),
-      dash: ability(self.dashReadyAt, predictedTick, DASH_COOLDOWN_TICKS),
-    },
+    self,
     zoneShrinksIn: phase === "playing" && zone.shrinksAt > 0 ? secondsUntil(zone.shrinksAt, tick) : undefined,
     scores: results(state, summary)
       .map(({ id, name, bot, eliminations, score, damageDealt, placement, weapon }) => ({
@@ -156,31 +183,30 @@ export function viewMatch(state: ArenaStateSnapshot, tick: number, selfId: strin
   };
 }
 
-function results(state: ArenaStateSnapshot, summary: MatchSummary | undefined): ReadonlyArray<{ readonly id: string; readonly weapon?: Weapon } & ArenaStateSnapshot["scores"][string]> {
+function results(state: MatchState, summary: MatchSummary | undefined): ReadonlyArray<{ readonly id: string; readonly weapon?: Weapon } & MatchState["scores"][string]> {
   if (state.phase === "ended" && summary?.matchId === state.matchId) return summary.participants;
   return Object.entries(state.scores).map(([id, score]) => ({ id, ...score }));
 }
 
 /** What depends on the player's weapon. */
 function armed(self: PlayerState, tick: number): Pick<SelfView, "weapon" | "ammo" | "fire" | "shield"> {
-  const { weapon, ammo, reloadUntil } = self;
+  const { weapon } = self;
   const gun = gunOf(self);
   const fire = ability(self.fireReadyAt, tick, fireIntervalOf(weapon));
   if (!gun) return { weapon, ammo: undefined, fire, shield: ability(self.shieldReadyAt, tick, SHIELD_COOLDOWN_TICKS) };
+  return { weapon, ammo: ammoOf(self, gun, tick), fire, shield: undefined };
+}
+
+export function ammoOf({ ammo, reloadUntil }: Pick<PlayerState, "ammo" | "reloadUntil">, gun: GunProfile, tick: number): AmmoView {
   const reloading = tick < reloadUntil;
   return {
-    weapon,
-    ammo: {
-      left: reloading ? 0 : reloadUntil > 0 ? gun.magazine : ammo,
-      magazine: gun.magazine,
-      reload: reloading ? 1 - (reloadUntil - tick) / gun.reloadTicks : undefined,
-    },
-    fire,
-    shield: undefined,
+    left: reloading ? 0 : reloadUntil > 0 ? gun.magazine : ammo,
+    magazine: gun.magazine,
+    reload: reloading ? 1 - (reloadUntil - tick) / gun.reloadTicks : undefined,
   };
 }
 
-function ability(readyAt: number, tick: number, cooldownTicks: number): AbilityView {
+export function ability(readyAt: number, tick: number, cooldownTicks: number): AbilityView {
   const left = Math.max(0, readyAt - tick);
   return { cooldown: Math.min(1, left / cooldownTicks), secondsLeft: left / TICK_RATE };
 }

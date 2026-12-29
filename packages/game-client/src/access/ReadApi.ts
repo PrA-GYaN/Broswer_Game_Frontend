@@ -11,6 +11,7 @@ import {
   profileResponseSchema,
   statsResponseSchema,
   usernameSchema,
+  type GameMode,
   type LeaderboardPeriod,
   type LeaderboardResponse,
   type MatchDetail,
@@ -42,8 +43,8 @@ export class ReadApi {
   }
 
   /** `page` counts from 1. */
-  leaderboard({ period, page = 1, limit }: { period: LeaderboardPeriod; page?: number; limit?: number }): Promise<LeaderboardResponse> {
-    const query = new URLSearchParams({ period, page: String(page), ...(limit !== undefined && { limit: String(limit) }) });
+  leaderboard({ mode, period, page = 1, limit }: { mode: GameMode; period: LeaderboardPeriod; page?: number; limit?: number }): Promise<LeaderboardResponse> {
+    const query = new URLSearchParams({ mode, period, page: String(page), ...(limit !== undefined && { limit: String(limit) }) });
     return this.#get(`/api/leaderboard?${query}`, leaderboardResponseSchema);
   }
 

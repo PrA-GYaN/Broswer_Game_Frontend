@@ -1,12 +1,13 @@
 "use client";
 
-import { refusalOfJoin, type LeaderboardPeriod, type SignInProvider } from "@arena/game-client/access";
+import { refusalOfJoin, type GameMode, type LeaderboardPeriod, type SignInProvider } from "@arena/game-client/access";
 import Link from "next/link";
 import { useState } from "react";
 import { LeaderboardTable } from "../../components/LeaderboardTable";
 import { LoadProblem, Loading } from "../../components/LoadStatus";
 import { CAN_SIGN_IN, SignInButtons } from "../../components/SignInButtons";
 import { SiteNav } from "../../components/SiteNav";
+import { MODES, modeName } from "../../lib/modes";
 import { readApi } from "../../lib/read-api";
 import { startSignIn, usePlayer } from "../../lib/sign-in";
 import { useLoad } from "../../lib/useLoad";
@@ -17,20 +18,27 @@ const ABOUT = {
   weekly: "By the points from all matches since Monday, 00:00 UTC.",
 } as const satisfies Record<LeaderboardPeriod, string>;
 
-const addressOf = (period: LeaderboardPeriod, page = 1) => `/leaderboard?${new URLSearchParams({ period, ...(page > 1 && { page: String(page) }) })}`;
+const addressOf = (mode: GameMode, period: LeaderboardPeriod, page = 1) => `/leaderboard?${new URLSearchParams({ mode, period, ...(page > 1 && { page: String(page) }) })}`;
 
-/** The global and the weekly leaderboard, for accounts only (F6-T02). */
-export function Leaderboard({ period, page }: { period: LeaderboardPeriod; page: number }) {
+/** The global and the weekly leaderboard of each mode, for accounts only (F6-T02). */
+export function Leaderboard({ mode, period, page }: { mode: GameMode; period: LeaderboardPeriod; page: number }) {
   const { player, signInFailed } = usePlayer();
-  const { result, retry } = useLoad(`${period} ${page}`, () => readApi.leaderboard({ period, page }));
+  const { result, retry } = useLoad(`${mode} ${period} ${page}`, () => readApi.leaderboard({ mode, period, page }));
   const board = result.status === "loaded" ? result.data : undefined;
   const pages = board ? Math.max(1, Math.ceil(board.total / board.limit)) : undefined;
   return (
     <main className="page">
       <h1>Leaderboard</h1>
+      <nav className="tabs" aria-label="Mode">
+        {MODES.map((each) => (
+          <Link key={each} href={addressOf(each, period)} aria-current={each === mode ? "page" : undefined}>
+            {modeName(each)}
+          </Link>
+        ))}
+      </nav>
       <nav className="tabs" aria-label="Period">
         {(Object.keys(PERIODS) as LeaderboardPeriod[]).map((each) => (
-          <Link key={each} href={addressOf(each)} aria-current={each === period ? "page" : undefined}>
+          <Link key={each} href={addressOf(mode, each)} aria-current={each === period ? "page" : undefined}>
             {PERIODS[each]}
           </Link>
         ))}
@@ -44,11 +52,11 @@ export function Leaderboard({ period, page }: { period: LeaderboardPeriod; page:
       {board && (board.entries.length > 0 ? <LeaderboardTable board={board} own={player?.username} /> : <p>{board.total > 0 ? "There is nobody on this page." : "Nobody is on this leaderboard yet."}</p>)}
       {pages !== undefined && (pages > 1 || page > 1) && (
         <nav className="pages" aria-label="Pages">
-          {page > 1 && <Link href={addressOf(period, Math.min(page - 1, pages))}>Previous</Link>}
+          {page > 1 && <Link href={addressOf(mode, period, Math.min(page - 1, pages))}>Previous</Link>}
           <span>
             Page {page} of {pages}
           </span>
-          {page < pages && <Link href={addressOf(period, page + 1)}>Next</Link>}
+          {page < pages && <Link href={addressOf(mode, period, page + 1)}>Next</Link>}
         </nav>
       )}
       <SiteNav />

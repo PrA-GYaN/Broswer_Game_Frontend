@@ -53,12 +53,20 @@ export class Sounds {
     }
   }
 
-  shot(weapon: Weapon, volume = 1): void {
-    this.#play(SHOTS[weapon], volume);
+  /** Opens the audio device, which can take a while: better now than at the first shot. The player must have clicked by then. */
+  prepare(): void {
+    if (this.#muted || typeof AudioContext === "undefined") return;
+    this.#context ??= new AudioContext();
+    this.#noise ??= whiteNoise(this.#context);
   }
 
-  play(sound: OtherSound, volume = 1): void {
-    this.#play(OTHERS[sound], volume);
+  /** `pan` is where it comes from: -1 is left and 1 is right. */
+  shot(weapon: Weapon, volume = 1, pan = 0): void {
+    this.#play(SHOTS[weapon], volume, pan);
+  }
+
+  play(sound: OtherSound, volume = 1, pan = 0): void {
+    this.#play(OTHERS[sound], volume, pan);
   }
 
   dispose(): void {
@@ -66,9 +74,9 @@ export class Sounds {
     this.#context = undefined;
   }
 
-  #play({ seconds, volume, noise, tone }: Recipe, scale: number): void {
-    if (this.#muted || typeof AudioContext === "undefined") return;
-    // Made at the first sound: the player has clicked by then, which browsers ask for.
+  #play({ seconds, volume, noise, tone }: Recipe, scale: number, pan: number): void {
+    if (this.#muted || scale < 0.01 || typeof AudioContext === "undefined") return;
+    // Not there yet if the sound was off when the match began.
     const context = (this.#context ??= new AudioContext());
     if (context.state !== "running") {
       void context.resume().catch(() => undefined);
@@ -78,7 +86,7 @@ export class Sounds {
     const gain = context.createGain();
     gain.gain.setValueAtTime(volume * scale, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + seconds);
-    gain.connect(context.destination);
+    gain.connect(pan === 0 ? context.destination : panned(context, pan));
     if (noise) {
       const source = context.createBufferSource();
       source.buffer = this.#noise ??= whiteNoise(context);
@@ -99,6 +107,13 @@ export class Sounds {
       source.stop(now + seconds);
     }
   }
+}
+
+function panned(context: AudioContext, pan: number): AudioNode {
+  const node = context.createStereoPanner();
+  node.pan.value = pan;
+  node.connect(context.destination);
+  return node;
 }
 
 function whiteNoise(context: AudioContext): AudioBuffer {

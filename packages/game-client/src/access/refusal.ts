@@ -18,6 +18,8 @@ export type RefusalReason =
   | "outdated"
   /** This player is in the room already, in another tab. The API has no name for it. */
   | "already_in_room"
+  /** The browser can't draw the 3D mode. */
+  | "no_webgl"
   /** No answer at all. */
   | "unreachable";
 
