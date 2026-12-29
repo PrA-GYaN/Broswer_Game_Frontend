@@ -15,4 +15,5 @@ export {
 } from "@pragyan0000/arena-protocol";
 export { NameRefusedError, PlayerAccess, SIGN_IN_PROVIDERS, type JoinAccess, type Player, type PlayerAccessOptions, type PlayerStorage, type SignInProvider } from "./PlayerAccess.js";
 export { RefusedError, refusalOfJoin, type Refusal, type RefusalReason } from "./refusal.js";
+export { DEFAULT_WEAPON, WEAPONS, weaponSchema, type Weapon } from "@pragyan0000/arena-protocol";
 export { ReadApi, type ReadApiOptions } from "./ReadApi.js";

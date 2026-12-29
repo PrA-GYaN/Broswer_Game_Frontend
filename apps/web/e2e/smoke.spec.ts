@@ -171,10 +171,46 @@ test("signing in isn't offered until a provider is set up (F5-T06)", async ({ pa
   await expect(page.getByRole("button", { name: /Sign in/ })).toHaveCount(0);
 });
 
+test("every weapon shows what it is good and bad at, and the choice is sent and remembered (F7 AC1, AC2)", async ({ page }) => {
+  const joins: unknown[] = [];
+  await fakeServer(page, {
+    "/matchmake/": (body) => {
+      joins.push((body as { weapon?: string }).weapon);
+      return { status: 503, body: { code: 503, error: "Not in this test." } };
+    },
+  });
+  await page.goto("/play");
+  await expect(page.getByRole("radio")).toHaveCount(5);
+  await expect(page.getByRole("radio", { name: "Laser" })).toBeChecked();
+  for (const text of ["Hits instantly, and you have a shield", "Short range", "Deadly up close", "Useless far away, slow to reload", "Very slow to fire, weak up close"]) {
+    await expect(page.getByText(text, { exact: true })).toBeVisible();
+  }
+  await page.getByText("Sniper", { exact: true }).click();
+  await play(page);
+  await expect.poll(() => joins).toEqual(["sniper"]);
+  await page.goto("/play");
+  await expect(page.getByRole("radio", { name: "Sniper" })).toBeChecked();
+  await page.getByRole("radio", { name: "Sniper" }).press("ArrowUp");
+  await expect(page.getByRole("radio", { name: "Shotgun" })).toBeChecked();
+  await page.getByRole("button", { name: "Create a private room" }).click();
+  await expect.poll(() => joins).toEqual(["sniper", "shotgun"]);
+});
+
+test("the sound can be switched off, and stays off (F7-T05)", async ({ page }) => {
+  await fakeServer(page);
+  await page.goto("/play");
+  await play(page);
+  await page.getByRole("button", { name: "Sound on" }).click();
+  await expect(page.getByRole("button", { name: "Sound off" })).toBeVisible();
+  await page.goto("/play");
+  await play(page);
+  await expect(page.getByRole("button", { name: "Sound off" })).toBeVisible();
+});
+
 const MATCH_ID = "0190a000-0000-7000-8000-000000000000";
 const matchId = (n: number) => `${MATCH_ID.slice(0, -2)}${String(n).padStart(2, "0")}`;
-const participant = (id: string, name: string, placement: number, more: object = {}) => ({ id, name, bot: false, username: null, placement, score: 10, eliminations: 1, deaths: 1, damageDealt: 50, ratingBefore: null, ratingAfter: null, ...more });
-const ADA = participant("0", "Ada", 1, { username: "ada-123456", ratingBefore: 0, ratingAfter: 2.6 });
+const participant = (id: string, name: string, placement: number, more: object = {}) => ({ id, name, bot: false, username: null, weapon: "laser", placement, score: 10, eliminations: 1, deaths: 1, damageDealt: 50, ratingBefore: null, ratingAfter: null, ...more });
+const ADA = participant("0", "Ada", 1, { weapon: "sniper", username: "ada-123456", ratingBefore: 0, ratingAfter: 2.6 });
 const storedMatch = (n: number, participants: object[] = [ADA, participant("1", "Guest", 2, { ratingBefore: 0, ratingAfter: -1.2 }), participant("2", "[BOT] Rex", 3, { bot: true })]) => ({
   matchId: matchId(n),
   mode: "ffa",
@@ -256,6 +292,8 @@ test("a match summary labels bots, and calls guests Guest (F6 AC5)", async ({ pa
   await expect(page.getByRole("rowheader")).toHaveText(["Ada", "Guest", "[BOT] Rex"]);
   await expect(page.getByRole("rowheader").getByRole("link")).toHaveText(["Ada"]);
   await expect(page.getByText("1:35 · Last one standing")).toBeVisible();
+  await expect(page.getByRole("cell", { name: "Sniper" })).toHaveCount(1);
+  await expect(page.getByRole("cell", { name: "Laser" })).toHaveCount(2);
   await expect(page.getByRole("cell", { name: "−1.2 (−1.2)" })).toBeVisible();
 });
 

@@ -9,6 +9,8 @@ export const COLORS = {
   dead: 0x4a5270,
   shield: 0x9fe8ff,
   danger: 0xff2f4f,
+  bullet: 0xfff6d6,
+  muzzle: 0xffc966,
   zoneEdge: 0xff5d73,
   nextZone: 0xffffff,
   health: 0x4ade80,

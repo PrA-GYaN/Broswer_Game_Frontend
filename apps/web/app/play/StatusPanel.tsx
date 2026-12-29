@@ -77,6 +77,11 @@ export function StatusPanel({ view: { status, match }, onRetry, onPlayAgain, onL
           <ScoreTable rows={match.scores} final />
           <Link href={`/match/${match.matchId}`}>Match summary</Link>
           {playAgain}
+          {onPlayAgain && (
+            <button className="button outline" onClick={onLeave}>
+              Change weapon
+            </button>
+          )}
         </Panel>
       );
     }

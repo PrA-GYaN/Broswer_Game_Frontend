@@ -1,9 +1,4 @@
-import {
-  stepWithActions,
-  type GameState,
-  type PlayerInput,
-  type PlayerState,
-} from "@pragyan0000/arena-game-core";
+import { createState, gunOf, stepWithActions, type GameState, type PlayerInput, type PlayerState } from "@pragyan0000/arena-game-core";
 import { Action, type ArenaStateSnapshot, type InputMsg } from "@pragyan0000/arena-protocol";
 
 /** Unconfirmed inputs kept, at most: 4 s. Older ones will never be confirmed. */
@@ -25,7 +20,7 @@ const NO_CORRECTION: Correction = { dx: 0, dy: 0, size: 0 };
 /**
  * Predicts the player's own character with the server's own rules (F2-T01,
  * F2-T02, SRS §7.4). `game-core`'s step moves it, starts its dash and shield and
- * runs its cooldowns, exactly as the server will when the input arrives.
+ * runs its cooldowns, ammo and reloading, exactly as the server will when the input arrives.
  *
  * The other players are part of the simulation as obstacles, where the last
  * state had them. HP is never predicted: only the server deals damage.
@@ -67,13 +62,12 @@ export class Predictor {
     const before = this.self;
     this.#playing = snapshot.phase === "playing";
     this.#state = {
+      ...createState(0), // the seed doesn't matter: only the server draws random numbers and fires bullets
       tick: snapshot.serverTick,
-      rng: { seed: 0 }, // only the server draws random numbers
       // Sorted by id, as on the server: collisions are resolved in this order.
       players: Object.entries(snapshot.players)
         .map(([id, { lastProcessedSeq: _seq, ...player }]) => ({ id, ...player }))
         .sort((a, b) => (a.id < b.id ? -1 : 1)),
-      match: null,
     };
     const confirmed = snapshot.players[this.selfId]?.lastProcessedSeq ?? 0;
     this.#pending = this.#pending.filter(({ seq }) => seq > confirmed);
@@ -98,9 +92,11 @@ export class Predictor {
     if (!self?.alive || !this.#playing) return 0;
     const soon = this.tick + 1 + EARLY_ACTION_TICKS;
     let mask = 0;
-    if (soon >= self.fireReadyAt) mask |= Action.FIRE;
     if (soon >= self.dashReadyAt) mask |= Action.DASH;
-    if (soon >= self.shieldReadyAt) mask |= Action.SHIELD;
+    if (soon >= Math.max(self.fireReadyAt, self.reloadUntil)) mask |= Action.FIRE;
+    const gun = gunOf(self);
+    if (!gun && soon >= self.shieldReadyAt) mask |= Action.SHIELD;
+    if (gun && self.ammo < gun.magazine && self.reloadUntil === 0) mask |= Action.RELOAD;
     return actions & mask;
   }
 

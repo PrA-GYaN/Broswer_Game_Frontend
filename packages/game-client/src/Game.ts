@@ -8,12 +8,14 @@
  *   3. draws everyone else where they were INTERP_DELAY ago, from the server's states.
  */
 import { TICK_MS, isShielded, type PlayerState } from "@pragyan0000/arena-game-core";
-import { Action, type ArenaStateSnapshot, type InputMsg, type MatchSummary } from "@pragyan0000/arena-protocol";
+import { Action, type ArenaStateSnapshot, type InputMsg, type MatchSummary, type Weapon } from "@pragyan0000/arena-protocol";
 import type { JoinAccess } from "./access/PlayerAccess.js";
 import { refusalOfJoin } from "./access/refusal.js";
 import { parseSettings, type ClientSettings } from "./config.js";
 import { Controls, type HeldControls } from "./input/Controls.js";
 import { ArenaConnection, type JoinTarget, type LeaveReason } from "./net/ArenaConnection.js";
+import { DISTANT, Sounds } from "./audio/Sounds.js";
+import { BulletTracks } from "./netcode/BulletTracks.js";
 import { CorrectionSmoother } from "./netcode/CorrectionSmoother.js";
 import { Ewma } from "./netcode/Ewma.js";
 import { FixedTicker } from "./netcode/FixedTicker.js";
@@ -45,11 +47,20 @@ export interface GameOptions {
   /** Gets the game tokens to join with. */
   readonly access: JoinAccess;
   readonly target: JoinTarget;
+  /** What the player has picked, for the whole match. */
+  readonly weapon: Weapon;
   /** The page's query string, for the settings in config.ts. */
   readonly search?: string;
 }
 
+/** A shot the player fired in this frame, as predicted. */
+interface OwnShot {
+  readonly seq: number;
+  readonly aim: number;
+}
+
 export class Game {
+  readonly sounds = new Sounds();
   readonly settings: ClientSettings;
   readonly #options: GameOptions;
   readonly #connection: ArenaConnection;
@@ -80,6 +91,9 @@ export class Game {
   /** The server tick at which the other players were drawn in the last frame. */
   #drawnTick = 0;
   #remoteShots: RemoteShot[] = [];
+  #bullets: BulletTracks | undefined;
+  /** Whether the player was reloading in the last frame, to hear it begin and end. */
+  #reloading = false;
   #corrections: Array<{ readonly atMs: number; readonly size: number }> = [];
   #rewindMs: number | undefined;
   #positions: DebugView["positions"] = [];
@@ -96,10 +110,13 @@ export class Game {
       received: () => this.#received.add(performance.now()),
       joined: (sessionId) => {
         this.#predictor = new Predictor(sessionId);
+        this.#bullets = new BulletTracks(sessionId);
         this.#setStatus({ kind: "connected" });
       },
       state: (snapshot) => this.#onState(snapshot),
       summary: (summary) => (this.#summary = summary),
+      bulletsStarted: (bullets) => this.#bullets?.start(bullets, performance.now()),
+      bulletsEnded: (bullets) => this.#bullets?.end(bullets),
       rtt: (ms) => this.#rtt.add(ms),
       dropped: (deadlineMs) => {
         this.#reconnectDeadlineMs = deadlineMs;
@@ -113,6 +130,7 @@ export class Game {
         this.#rtt.reset();
         this.#ticker.reset();
         this.#remoteShots = [];
+        this.#bullets?.clear();
         this.#setStatus({ kind: "connected" });
       },
       left: (reason) => this.#setStatus(this.#afterLeaving(reason)),
@@ -136,6 +154,7 @@ export class Game {
     cancelAnimationFrame(this.#frame);
     this.#connection.dispose();
     this.#controls?.dispose();
+    this.sounds.dispose();
     this.#renderer?.destroy();
     this.#renderer = undefined;
     this.#listeners.clear();
@@ -144,7 +163,7 @@ export class Game {
   async #start(): Promise<void> {
     try {
       // Together: the graphics can take a second or more, and the match doesn't wait for them.
-      await Promise.all([this.#startDrawing(), this.#connection.join(this.#options.target)]);
+      await Promise.all([this.#startDrawing(), this.#connection.join(this.#options.target, this.#options.weapon)]);
     } catch (error) {
       if (this.#stop.signal.aborted) return;
       this.#connection.dispose();
@@ -172,6 +191,8 @@ export class Game {
     this.#remoteShots.push(...shotsBetween(this.#state, snapshot, predictor.selfId));
     this.#state = snapshot;
 
+    this.#bullets?.confirm(snapshot.players[predictor.selfId]?.lastProcessedSeq ?? 0);
+
     const { dx, dy, size } = predictor.reconcile(snapshot);
     this.#smoother.absorb(dx, dy);
     this.#corrections.push({ atMs: now, size });
@@ -196,13 +217,13 @@ export class Game {
     if (now - this.#viewedMs >= VIEW_INTERVAL_MS) this.#publish(now);
   };
 
-  /** Runs the client ticks that are due. Returns the aim of every shot the player fired. */
-  #runTicks(now: number): number[] {
+  /** Runs the client ticks that are due. Returns every shot the player fired. */
+  #runTicks(now: number): OwnShot[] {
     const predictor = this.#predictor!;
     const controls = this.#controls!.state;
     this.#absorbControlChange(predictor);
 
-    const shots: number[] = [];
+    const shots: OwnShot[] = [];
     for (let due = this.#ticker.advance(now); due > 0; due--) {
       const held = controls.take();
       const input: InputMsg = {
@@ -215,8 +236,9 @@ export class Game {
       const accepted = predictor.apply(input);
       this.#connection.sendInput(input);
       if (accepted & Action.FIRE) {
-        shots.push(input.aim);
-        this.#rewindMs = estimateRewindTicks(predictor.tick, input.viewTick, this.#rtt.value ?? 0, this.settings.interpDelayMs) * TICK_MS;
+        shots.push({ seq: input.seq, aim: input.aim });
+        // Bullets are never rewound.
+        if (predictor.self?.weapon === "laser") this.#rewindMs = estimateRewindTicks(predictor.tick, input.viewTick, this.#rtt.value ?? 0, this.settings.interpDelayMs) * TICK_MS;
       }
     }
     return shots;
@@ -245,17 +267,18 @@ export class Game {
     return { ...now, x: lerp(now.x, next.x, alpha), y: lerp(now.y, next.y, alpha) };
   }
 
-  #draw(state: ArenaStateSnapshot, predictor: Predictor, shots: readonly number[], now: number): void {
+  #draw(state: ArenaStateSnapshot, predictor: Predictor, shots: readonly OwnShot[], now: number): void {
     const renderer = this.#renderer!;
     const { selfId } = predictor;
 
-    const others = this.#buffer.sample(this.#clock.tickAt(now) - this.settings.interpDelayMs / TICK_MS);
+    const remoteTick = this.#clock.tickAt(now) - this.settings.interpDelayMs / TICK_MS;
+    const others = this.#buffer.sample(remoteTick);
     this.#drawnTick = others.tick;
     const players: Record<string, DrawnPlayer> = {};
     for (const [id, player] of Object.entries(others.players)) {
       // Someone who has left the room is gone at once.
       if (id === selfId || !(id in state.players)) continue;
-      players[id] = { ...player, shielded: isShielded(player, others.tick), dashing: player.dashTicksLeft > 0 };
+      players[id] = { ...player, shielded: isShielded(player, others.tick), dashing: player.dashTicksLeft > 0, weapon: player.weapon };
     }
 
     this.#drawnControls = this.#controls!.state.peek();
@@ -269,19 +292,53 @@ export class Game {
         this.#aim = Math.atan2(target.y - y, target.x - x);
       }
       const aim = own.alive ? this.#aim : own.aim;
-      players[selfId] = { name: "You", x, y, aim, hp: own.hp, alive: own.alive, shielded: isShielded(own, predictor.tick), dashing: own.dashTicksLeft > 0 };
+      players[selfId] = { name: "You", x, y, aim, hp: own.hp, alive: own.alive, shielded: isShielded(own, predictor.tick), dashing: own.dashTicksLeft > 0, weapon: own.weapon };
     }
 
     renderer.drawZone(state.zone);
     renderer.drawPickups(state.pickups, now);
     renderer.drawPlayers(players, selfId, now);
-    for (const aim of shots) this.#drawShot(players, selfId, aim, now);
+    for (const shot of shots) this.#fireOwn(players, selfId, shot, now);
     this.#remoteShots = this.#remoteShots.filter(({ shooterId, tick, aim }) => {
       if (tick > others.tick) return true;
       if (others.tick - tick <= STALE_SHOT_TICKS) this.#drawShot(players, shooterId, aim, now);
       return false;
     });
+    this.#drawBullets(players, selfId, remoteTick, now);
+    this.#hearReload(own, predictor.tick);
     this.#positions = Object.entries(players).map(([id, { name, x, y }]) => ({ id, name, isSelf: id === selfId, x, y }));
+  }
+
+  #fireOwn(players: Readonly<Record<string, DrawnPlayer>>, selfId: string, { seq, aim }: OwnShot, now: number): void {
+    const self = players[selfId];
+    if (!self) return;
+    if (self.weapon === "laser") return this.#drawShot(players, selfId, aim, now);
+    this.#bullets!.fire({ seq, weapon: self.weapon, x: self.x, y: self.y, aim }, now);
+    this.#renderer!.gunshot(selfId, now);
+    this.sounds.shot(self.weapon);
+  }
+
+  #drawBullets(players: Readonly<Record<string, DrawnPlayer>>, selfId: string, remoteTick: number, now: number): void {
+    const renderer = this.#renderer!;
+    const targets = Object.entries(players)
+      .filter(([id, { alive }]) => id !== selfId && alive)
+      .map(([, player]) => player);
+    const { bullets, impacts, gunshots } = this.#bullets!.frame({ nowMs: now, remoteTick, rttMs: this.#rtt.value ?? 0 }, targets);
+    renderer.drawBullets(bullets);
+    for (const { shooterId, weapon } of gunshots) {
+      renderer.gunshot(shooterId, now);
+      this.sounds.shot(weapon, DISTANT);
+    }
+    for (const impact of impacts) {
+      renderer.impact(impact, now);
+      this.sounds.play(impact.reason, impact.concernsSelf ? 1 : DISTANT);
+    }
+  }
+
+  #hearReload(self: PlayerState | undefined, tick: number): void {
+    const reloading = self !== undefined && tick < self.reloadUntil;
+    if (reloading !== this.#reloading && self?.alive) this.sounds.play(reloading ? "reload" : "reloaded");
+    this.#reloading = reloading;
   }
 
   #drawShot(players: Readonly<Record<string, DrawnPlayer>>, shooterId: string, aim: number, now: number): void {
@@ -290,6 +347,7 @@ export class Game {
     const targets = Object.entries(players)
       .filter(([id, { alive }]) => id !== shooterId && alive)
       .map(([, player]) => player);
+    this.sounds.shot("laser", shooterId === this.#predictor!.selfId ? 1 : DISTANT);
     this.#renderer!.laser(shooter, aim, laserLength(shooter, aim, targets), shooterId, this.#predictor!.selfId, now);
   }
 

@@ -33,8 +33,8 @@ export interface RemoteShot {
 }
 
 /**
- * The shots other players fired between two states. The server doesn't announce
- * shots, but each one moves its shooter's fireReadyAt to FIRE_INTERVAL_TICKS later.
+ * The laser shots other players fired between two states. The server only announces
+ * the bullets of guns, but each shot moves its shooter's fireReadyAt to FIRE_INTERVAL_TICKS later.
  * (A cooldown pickup only ever moves it back.)
  */
 export function shotsBetween(before: ArenaStateSnapshot | undefined, after: ArenaStateSnapshot, selfId: string): RemoteShot[] {
@@ -42,7 +42,7 @@ export function shotsBetween(before: ArenaStateSnapshot | undefined, after: Aren
   const shots: RemoteShot[] = [];
   for (const [shooterId, player] of Object.entries(after.players)) {
     const previous = before.players[shooterId];
-    if (shooterId === selfId || !previous || player.fireReadyAt <= previous.fireReadyAt) continue;
+    if (shooterId === selfId || !previous || player.fireReadyAt <= previous.fireReadyAt || player.weapon !== "laser") continue;
     shots.push({ shooterId, tick: player.fireReadyAt - FIRE_INTERVAL_TICKS, aim: player.aim });
   }
   return shots;

@@ -7,7 +7,7 @@ export interface HeldControls {
   readonly actions: number;
 }
 
-type Control = "up" | "down" | "left" | "right" | "fire" | "dash" | "shield";
+type Control = "up" | "down" | "left" | "right" | "fire" | "dash" | "shield" | "reload";
 
 /** By position on the keyboard, so WASD is the same four keys on every layout. */
 const KEYS: Readonly<Record<string, Control>> = {
@@ -16,12 +16,13 @@ const KEYS: Readonly<Record<string, Control>> = {
   KeyA: "left",
   KeyD: "right",
   Space: "dash",
+  KeyR: "reload",
   ShiftLeft: "shield",
   ShiftRight: "shield",
 };
 
 /**
- * Which controls are held (F1-T03, SRS §3): WASD, click, Space and Shift. A key
+ * Which controls are held (F1-T03, SRS §3): WASD, click, Space, Shift and R. A key
  * tapped between two ticks still counts for the next one.
  */
 export class ControlState {
@@ -48,7 +49,7 @@ export class ControlState {
     const on = (control: Control) => this.#held.has(control) || this.#tapped.has(control);
     return {
       move: { x: axis(on("left"), on("right")), y: axis(on("up"), on("down")) },
-      actions: (on("fire") ? Action.FIRE : 0) | (on("dash") ? Action.DASH : 0) | (on("shield") ? Action.SHIELD : 0),
+      actions: (on("fire") ? Action.FIRE : 0) | (on("dash") ? Action.DASH : 0) | (on("shield") ? Action.SHIELD : 0) | (on("reload") ? Action.RELOAD : 0),
     };
   }
 

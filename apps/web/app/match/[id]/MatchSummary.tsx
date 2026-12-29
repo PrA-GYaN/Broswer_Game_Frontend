@@ -6,6 +6,7 @@ import { LoadProblem, Loading } from "../../../components/LoadStatus";
 import { SiteNav } from "../../../components/SiteNav";
 import { formatDate, formatDuration, formatRating, formatRatingChange } from "../../../lib/format";
 import { readApi } from "../../../lib/read-api";
+import { WEAPON_TEXTS } from "../../../lib/weapons";
 import { useLoad } from "../../../lib/useLoad";
 
 const ENDINGS: Record<MatchDetail["endReason"], string> = {
@@ -52,6 +53,7 @@ function Result({ match: { endReason, endedAt, durationMs, participants } }: { m
               <th scope="col" className="text">
                 Player
               </th>
+              <th scope="col">Weapon</th>
               <th scope="col">Kills</th>
               <th scope="col">Damage</th>
               <th scope="col">Score</th>
@@ -61,10 +63,11 @@ function Result({ match: { endReason, endedAt, durationMs, participants } }: { m
           <tbody>
             {participants
               .toSorted((a, b) => a.placement - b.placement)
-              .map(({ id, name, username, placement, eliminations, damageDealt, score, ratingBefore, ratingAfter }) => (
+              .map(({ id, name, username, placement, weapon, eliminations, damageDealt, score, ratingBefore, ratingAfter }) => (
                 <tr key={id}>
                   <td>{placement}</td>
                   <th scope="row">{username ? <Link href={`/u/${username}`}>{name}</Link> : name}</th>
+                  <td>{WEAPON_TEXTS[weapon].name}</td>
                   <td>{eliminations}</td>
                   <td>{damageDealt}</td>
                   <td>{score}</td>

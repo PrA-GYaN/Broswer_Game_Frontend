@@ -1,5 +1,5 @@
 /**
- * Real matches in real browsers (F1 to F5), against a game server on
+ * Real matches in real browsers (F1 to F7), against a game server on
  * NEXT_PUBLIC_GAME_SERVER_URL. Runs with E2E_GAME_SERVER=1. They run one after
  * the other, because every page draws the arena.
  */
@@ -12,8 +12,10 @@ test.setTimeout(120_000);
 /** WebSocket messages of each page, counted outside of it. */
 const framesOf = new WeakMap<Page, { sent: number; received: number }>();
 
+type WeaponName = "Laser" | "Pistol" | "SMG" | "Shotgun" | "Sniper";
+
 /** A new visitor on the page before the match. */
-async function visit(browser: Browser, query = ""): Promise<Page> {
+async function visit(browser: Browser, query = "", weapon: WeaponName = "Laser"): Promise<Page> {
   const page = await (await browser.newContext()).newPage();
   const frames = { sent: 0, received: 0 };
   framesOf.set(page, frames);
@@ -22,6 +24,7 @@ async function visit(browser: Browser, query = ""): Promise<Page> {
     socket.on("framereceived", () => frames.received++);
   });
   await page.goto(`/play?debug=1${query}`);
+  await page.getByRole("radio", { name: weapon }).check();
   return page;
 }
 const connected = (page: Page) => expect(page.locator("main")).toHaveAttribute("data-status", "connected", { timeout: 15_000 });
@@ -51,9 +54,9 @@ async function position(page: Page, who: "self" | "other"): Promise<{ x: number;
 const number = async (page: Page, id: string) => Number.parseFloat(await page.getByTestId(`debug-${id}`).innerText());
 
 /** Starts a match between two pages, without bots: they have a private room. */
-async function startMatch(browser: Browser, queryA = "", queryB = ""): Promise<[Page, Page]> {
-  const a = await visit(browser, queryA);
-  const b = await visit(browser, `${queryB}&room=${await host(a)}`);
+async function startMatch(browser: Browser, queryA = "", queryB = "", weaponA?: WeaponName, weaponB?: WeaponName): Promise<[Page, Page]> {
+  const a = await visit(browser, queryA, weaponA);
+  const b = await visit(browser, `${queryB}&room=${await host(a)}`, weaponB);
   await joinInvitation(b);
   await inPhase(a, "countdown");
   await expect(a.getByText("Get ready")).toBeVisible();
@@ -147,9 +150,8 @@ test("two browsers play a round, from the lobby to the results", async ({ browse
   await leave(a);
 });
 
-test("one player shoots the other out of the match", async ({ browser }) => {
-  const [a, b] = await startMatch(browser);
-  // Walk A towards B until in range, aiming at them all the time, and hold fire.
+/** Walks A towards the other player until in range, aiming at them all the time with the trigger held, until the match is over. */
+async function shootOut(a: Page, range: number): Promise<void> {
   const box = (await a.locator("canvas").boundingBox())!;
   const scale = Math.min(box.width / 1600, box.height / 900);
   const left = (box.width - 1600 * scale) / 2;
@@ -166,25 +168,71 @@ test("one player shoots the other out of the match", async ({ browser }) => {
   await expect(async () => {
     const [me, foe] = [await position(a, "self"), await position(a, "other")];
     await a.mouse.move(left + foe.x * scale, top + foe.y * scale);
-    const far = Math.hypot(foe.x - me.x, foe.y - me.y) > 200;
+    const far = Math.hypot(foe.x - me.x, foe.y - me.y) > range;
     await hold("KeyD", far && foe.x - me.x > 20);
     await hold("KeyA", far && me.x - foe.x > 20);
     await hold("KeyS", far && foe.y - me.y > 20);
     await hold("KeyW", far && me.y - foe.y > 20);
     await expect(a.locator("main")).toHaveAttribute("data-phase", "ended", { timeout: 1 });
-  }).toPass({ timeout: 30_000, intervals: [30] });
+  }).toPass({ timeout: 40_000, intervals: [30] });
   await a.mouse.up();
+}
+
+test("one player shoots the other out of the match", async ({ browser }) => {
+  const [a, b] = await startMatch(browser);
+  await shootOut(a, 200);
   await expect(a.getByRole("heading", { name: "You won!" })).toBeVisible();
   await expect(b.getByRole("heading", { name: "You placed 2 of 2" })).toBeVisible();
   // 1 elimination: 100 points, 100 more for the last one standing, and a point per second.
-  await expect(a.getByRole("row", { name: /^1 You 1 100 2\d\d$/ })).toBeVisible();
+  await expect(a.getByRole("row", { name: /^1 You Laser 1 100 2\d\d$/ })).toBeVisible();
   expect(await number(a, "rewind")).toBeGreaterThan(60);
   await leave(a);
   await leave(b);
 });
 
+const POOR = "&rtt=150&jitter=30&stall=2";
+for (const [weapon, other, range] of [["Pistol", "SMG", 250], ["SMG", "Shotgun", 150], ["Shotgun", "Sniper", 100], ["Sniper", "Pistol", 350]] as const) {
+  test(`${weapon}: fires, reloads, survives a reconnect and wins on a poor connection (F7 AC1, AC4 to AC6)`, async ({ browser }) => {
+    const [a, b] = await startMatch(browser, POOR, POOR, weapon, other);
+    const ammo = a.getByTestId("ammo");
+    await expect(ammo).toContainText(weapon);
+    await expect(b.getByTestId("ammo")).toContainText(other);
+    const left = async () => Number(/(\d+) \/ \d+/.exec(await ammo.innerText())?.[1]);
+    const full = await left();
+    await expect(a.getByText("Dash")).toBeVisible();
+    await expect(a.getByText("Shield")).toHaveCount(0);
+
+    // One shot, away from the other player.
+    const box = (await a.locator("canvas").boundingBox())!;
+    const [me, foe] = [await position(a, "self"), await position(a, "other")];
+    await a.mouse.move(foe.x > me.x ? 5 : box.width - 5, box.height / 2);
+    await a.mouse.click(foe.x > me.x ? 5 : box.width - 5, box.height / 2);
+    await expect.poll(left).toBe(full - 1);
+    // The server agrees: it is still so when its answer is long there, and after a reconnection.
+    await a.waitForTimeout(1000);
+    expect(await left()).toBe(full - 1);
+    await a.context().setOffline(true);
+    await expect(a.getByRole("heading", { name: "Connection lost" })).toBeVisible({ timeout: 10_000 });
+    await a.context().setOffline(false);
+    await connected(a);
+    await expect(ammo).toContainText(weapon);
+    await expect.poll(left).toBe(full - 1);
+
+    await a.keyboard.press("KeyR");
+    await expect(ammo).toContainText("Reloading");
+    await expect.poll(left, { timeout: 6000 }).toBe(full);
+
+    await shootOut(a, range);
+    await expect(a.getByRole("heading", { name: "You won!" })).toBeVisible();
+    await expect(a.getByRole("row", { name: new RegExp(`^1 You ${weapon} 1 `) })).toBeVisible();
+    await expect(b.getByRole("row", { name: new RegExp(`^2 You ${other} 0 `) })).toBeVisible();
+    await leave(a);
+    await leave(b);
+  });
+}
+
 test("on a slow connection, movement is immediate and agrees with the server (F2, F3)", async ({ browser }) => {
-  const [a, b] = await startMatch(browser, "&rtt=500&jitter=30&stall=2", "&rtt=150&jitter=30&stall=2");
+  const [a, b] = await startMatch(browser, "&rtt=500&jitter=30&stall=2", POOR);
   await a.waitForTimeout(3000);
   expect(await number(a, "rtt")).toBeGreaterThan(400);
   expect(await number(b, "rtt")).toBeGreaterThan(120);
@@ -347,6 +395,7 @@ test("a guest who signs in keeps their match and rating, also after a refresh an
     if (await a.getByRole("button", { name: "Look again" }).isVisible()) await a.getByRole("button", { name: "Look again" }).click();
     await expect(a.getByRole("rowheader")).toHaveText(["Guest", "Guest"], { timeout: 1000 });
   }).toPass({ timeout: 15_000 });
+  await expect(a.getByRole("cell", { name: "Laser" })).toHaveCount(2);
   const summary = new URL(a.url()).pathname;
 
   const login = `e2e-${Date.now().toString(36).slice(-8)}`;

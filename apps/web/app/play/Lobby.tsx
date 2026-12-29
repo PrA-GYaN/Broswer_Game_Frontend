@@ -5,6 +5,8 @@ import { CAN_SIGN_IN, SignInButtons } from "../../components/SignInButtons";
 import { SiteNav } from "../../components/SiteNav";
 import { access } from "../../lib/player-access";
 import { startSignIn, usePlayer } from "../../lib/sign-in";
+import { chosenWeapon, rememberWeapon } from "../../lib/weapons";
+import { WeaponPicker } from "./WeaponPicker";
 import { refusalText } from "./refusals";
 import { WAKING_UP, useSlow } from "../../lib/useSlow";
 import styles from "./play.module.css";
@@ -17,6 +19,7 @@ export function Lobby({ invitation, onJoin }: { invitation: string; onJoin: (tar
   const [nameProblem, setNameProblem] = useState<string>();
   /** Undefined: nothing has been tried since the player came here. */
   const [refusal, setRefusal] = useState<Refusal | "none">();
+  const [weapon, setWeapon] = useState(chosenWeapon);
   const [bots, setBots] = useState(false);
   const [code, setCode] = useState(invitation);
   const [codeProblem, setCodeProblem] = useState(() => (invitation && !roomCodeSchema.safeParse(invitation).success ? CODE_HINT : undefined));
@@ -45,6 +48,7 @@ export function Lobby({ invitation, onJoin }: { invitation: string; onJoin: (tar
   const join = (target: JoinTarget) =>
     attempt(async () => {
       await access.setName(typedName || (await access.player()).name);
+      rememberWeapon(weapon);
       onJoin(target);
     });
 
@@ -97,6 +101,7 @@ export function Lobby({ invitation, onJoin }: { invitation: string; onJoin: (tar
           <p id="name-note" className={nameProblem ? styles.warning : styles.note} role={nameProblem ? "alert" : undefined}>
             {nameProblem ?? `${DISPLAY_NAME_MIN} to ${DISPLAY_NAME_MAX} letters, digits, spaces, _ or -`}
           </p>
+          <WeaponPicker value={weapon} onPick={setWeapon} />
           <button className="button" disabled={busy}>
             {invited.success ? `Join room ${invited.data}` : "Play now"}
           </button>

@@ -113,10 +113,11 @@ describe("the view of the match", () => {
   });
   it("takes the results from the match summary, with everyone who left (F5-T02)", () => {
     const matchId = "0190a000-0000-7000-8000-000000000000";
-    const participant = (id: string, name: string, placement: number) => ({ id, name, bot: name.startsWith("[BOT]"), placement, score: 9, eliminations: 1, deaths: 0, damageDealt: 75 });
+    const participant = (id: string, name: string, placement: number) => ({ id, name, bot: name.startsWith("[BOT]"), weapon: "smg" as const, placement, score: 9, eliminations: 1, deaths: 0, damageDealt: 75 });
     const summary = { matchId, mode: "ffa", mapId: "arena-01", endReason: "elimination" as const, durationMs: 1000, participants: [participant("me", "Nova", 1), participant("b1", "[BOT] Rex", 2), participant("gone", "Ada", 3)] };
     const names = (phase: "playing" | "ended", id = matchId) => viewMatch(state({ phase, matchId: id }), 1000, "me", self, 1000, summary).scores.map(({ name, damageDealt }) => [name, damageDealt]);
     expect(names("ended")).toEqual([["You", 75], ["[BOT] Rex", 75], ["Ada", 75]]);
+    expect(viewMatch(state({ phase: "ended", matchId }), 1000, "me", self, 1000, summary).scores.map(({ weapon }) => weapon)).toEqual(["smg", "smg", "smg"]);
     expect(names("playing")).toEqual([]);
     expect(names("ended", "")).toEqual([]);
   });
