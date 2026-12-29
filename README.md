@@ -4,7 +4,7 @@ The browser side of Project Arena, a real-time multiplayer arena game: the Next.
 
 The game server, shared game rules and message formats live in the backend repository, [Broswer_Game_Backend](https://github.com/PrA-GYaN/Broswer_Game_Backend).
 
-**Status:** Sprint 0: the website is live. The game arrives in later sprints.
+**Status:** Sprint F5 (backend Sprint 5): a visitor is a guest with a name of their choice, plays complete matches with other players and labelled bots, and can invite friends to a private room. Sign-in with Google and GitHub is built, but hidden until the providers are set up.
 
 ## Local development
 
@@ -16,7 +16,29 @@ cp .env.example .env    # 2. local env (points at a local game server on :2567)
 pnpm dev                # 3. website on http://localhost:3000
 ```
 
-To play against a local game server, start it from the backend repository (`pnpm dev` there).
+To play against a local game server, start it from the backend repository (its README says how). Its `ALLOWED_ORIGINS` must have the address of the website.
+
+## Playing and testing
+
+`/play` starts with a lobby: choose a name, then the public arena, a new private room, or the code of one. Bots fill the public arena, so one player is enough. WASD moves, the mouse aims and fires, Space dashes and Shift shields.
+
+| In the URL | What it does |
+|---|---|
+| `?room=ABC234` | Joins this private room. A player who has already chosen a name goes straight in |
+| `?rtt=150&jitter=30&stall=2` | Simulates a poor connection: 150 ms more round trip, ±30 ms jitter, 2 % of messages stalled. Nothing is ever dropped or reordered |
+| `?interp=200` | Draws other players this many ms in the past (default 120) |
+| `?debug=1` | Opens the debug overlay. The key below Esc toggles it |
+
+How it all works is in [docs/netcode.md](docs/netcode.md).
+
+## Players and access
+
+`packages/game-client/src/access` keeps the player's session and game tokens; the pages only ask it to change the name or to join.
+
+- A visitor becomes a guest when they open the site. Their session token is in the browser's storage (`arena.player`), and guests call the game server directly.
+- Every join needs a game token, which lasts 5 minutes and is kept in memory only. It is renewed 30 s before it expires, after a change of name, and once if the server refuses it. Coming back after a lost connection needs none.
+- An account signed in with Google or GitHub has a cookie on the website's own domain instead, so its requests go through the website, which forwards `/api/*` to the game server (`next.config.ts`). To show the buttons, set up the providers on the game server, then set `NEXT_PUBLIC_SIGN_IN_PROVIDERS=google,github`.
+- Tokens don't belong in logs, URLs or error reports. The one exception is the Colyseus SDK, which puts the game token in the address of its WebSocket; `redactTokens` takes it out of Sentry events.
 
 ## Commands
 
@@ -25,7 +47,7 @@ To play against a local game server, start it from the backend repository (`pnpm
 | `pnpm lint` / `pnpm type-check` | ESLint and `tsc` across every package |
 | `pnpm test` | Unit tests |
 | `pnpm build` | Build everything |
-| `pnpm e2e` | Playwright smoke tests (`E2E_START_SERVERS=1` starts the website itself) |
+| `pnpm e2e` | Playwright tests of the website on :3000 (`E2E_START_SERVERS=1` starts a built one itself). `E2E_GAME_SERVER=1` adds real matches and needs a game server with `RATE_LIMIT_SIGN_IN_PER_MIN` and `RATE_LIMIT_JOIN_PER_MIN` raised to 1000, since every page is a new guest; `E2E_GPU=1` draws them with your graphics card |
 | `pnpm audit` | Audit production dependencies |
 
 ## Repository layout
@@ -33,9 +55,16 @@ To play against a local game server, start it from the backend repository (`pnpm
 ```
 apps/web/              Next.js website (Vercel)
 packages/game-client/  browser game: rendering, input, prediction, interpolation
+docs/netcode.md        how the client hides latency
 packages/config/       shared TypeScript, lint and environment-check config
 ```
 
 ## Deployment
 
-Vercel deploys from this repository (root directory `apps/web`). Every pull request gets a preview, and `main` deploys to production. `NEXT_PUBLIC_GAME_SERVER_URL` must be set to the game server's `wss://` address for both Production and Preview, or the build stops with a configuration error.
+Vercel deploys from this repository (root directory `apps/web`). Every pull request gets a preview, and `main` deploys to production. `NEXT_PUBLIC_GAME_SERVER_URL` must be set to the game server's `wss://` address for both Production and Preview, or the build stops with a configuration error. The game server only accepts the websites in its `ALLOWED_ORIGINS`, so a preview shows its pages but can't join a match.
+
+Errors in the browser are reported to Sentry when `SENTRY_DSN` is set, tagged with the deployed commit. With `SENTRY_AUTH_TOKEN`, `SENTRY_ORG` and `SENTRY_PROJECT` the build also uploads its source maps.
+
+### Updating the shared packages
+
+`game-client` uses `@pragyan0000/arena-protocol` and `@pragyan0000/arena-game-core`, published by the backend. Update both together. A new `PROTOCOL_VERSION` needs the matching game server: an older or newer one refuses the page and asks the player to refresh.

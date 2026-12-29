@@ -1,0 +1,366 @@
+.screen {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  user-select: none;
+}
+
+.canvas {
+  position: absolute;
+  inset: 0;
+  cursor: crosshair;
+}
+
+.canvas canvas {
+  display: block;
+}
+
+/* Clicks go through to the arena. */
+.hud,
+.debug {
+  pointer-events: none;
+}
+
+.hud {
+  position: absolute;
+  inset: 0;
+  text-shadow: 0 1px 3px rgb(0 0 0 / 0.8);
+}
+
+.hud p {
+  margin: 0;
+}
+
+.top {
+  position: absolute;
+  top: 0.75rem;
+  left: 50%;
+  translate: -50% 0;
+  text-align: center;
+}
+
+.phase {
+  font-size: 1.5rem;
+  font-weight: 700;
+}
+
+.timer {
+  font-size: 2rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+}
+
+.countdown {
+  font-size: 6rem;
+  font-weight: 800;
+  line-height: 1.1;
+}
+
+.zone {
+  color: var(--muted);
+}
+
+.warning {
+  color: var(--danger);
+  font-weight: 700;
+}
+
+.scores {
+  position: absolute;
+  top: 0.75rem;
+  right: 0.75rem;
+  padding: 0.4rem 0.6rem;
+  border-radius: 0.5rem;
+  background: rgb(8 11 20 / 0.55);
+  font-size: 0.85rem;
+}
+
+.table {
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.table th,
+.table td {
+  padding: 0.15rem 0.5rem;
+  text-align: right;
+}
+
+.table thead th {
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.table tbody th {
+  text-align: left;
+}
+
+.table tr[data-self="true"] {
+  background: rgb(79 209 255 / 0.12);
+}
+
+.table tr[data-out="true"] {
+  opacity: 0.5;
+  text-decoration: line-through;
+}
+
+.self {
+  position: absolute;
+  bottom: 0.75rem;
+  left: 50%;
+  translate: -50% 0;
+  display: grid;
+  gap: 0.5rem;
+}
+
+.hp {
+  position: relative;
+  height: 1.4rem;
+  border: 1px solid var(--line);
+  border-radius: 0.35rem;
+  background: rgb(8 11 20 / 0.7);
+  overflow: hidden;
+}
+
+.hp div {
+  height: 100%;
+  background: #1f8a4c;
+  transition: width 120ms;
+}
+
+.hp div[data-low="true"] {
+  background: #b3263c;
+}
+
+.hp span {
+  position: absolute;
+  inset: 0;
+  text-align: center;
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+
+.abilities {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.ability {
+  position: relative;
+  display: grid;
+  width: 5rem;
+  padding: 0.35rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  background: rgb(8 11 20 / 0.7);
+  text-align: center;
+  font-size: 0.85rem;
+  overflow: hidden;
+}
+
+.ability[data-ready="true"] {
+  border-color: var(--self);
+}
+
+.ability[data-active="true"] {
+  background: rgb(79 209 255 / 0.35);
+}
+
+.ability strong,
+.ability span {
+  position: relative;
+}
+
+.ability span {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.cooldown {
+  position: absolute;
+  inset: auto 0 0;
+  background: rgb(154 166 200 / 0.25);
+}
+
+.overlay {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: rgb(8 11 20 / 0.55);
+}
+
+.panel {
+  display: grid;
+  justify-items: center;
+  gap: 1rem;
+  max-width: 30rem;
+  margin: 1rem;
+  padding: 1.75rem 2.25rem;
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+  background: var(--panel);
+  text-align: center;
+}
+
+.panel h1,
+.panel p {
+  margin: 0;
+}
+
+.panel h1 {
+  font-size: 1.6rem;
+  line-height: 1.2;
+}
+
+.debug {
+  position: absolute;
+  top: 0.75rem;
+  left: 0.75rem;
+  margin: 0;
+  padding: 0.5rem 0.75rem;
+  border-radius: 0.5rem;
+  background: rgb(8 11 20 / 0.8);
+  font: 0.75rem/1.5 ui-monospace, monospace;
+}
+
+.debug div {
+  display: flex;
+  justify-content: space-between;
+  gap: 1.5rem;
+}
+
+.debug dt {
+  color: var(--muted);
+}
+
+.debug dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.lobby {
+  display: grid;
+  place-items: center;
+  min-height: 100dvh;
+  padding: 1.5rem;
+}
+
+.lobbyPanel {
+  display: grid;
+  gap: 1.5rem;
+  width: 100%;
+  max-width: 26rem;
+  padding: 1.75rem 2rem;
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+  background: var(--panel);
+}
+
+.lobbyPanel h1,
+.lobbyPanel h2,
+.lobbyPanel p {
+  margin: 0;
+}
+
+.lobbyPanel h1 {
+  font-size: 1.6rem;
+  line-height: 1.2;
+}
+
+.lobbyPanel h2 {
+  font-size: 1.1rem;
+}
+
+.section {
+  display: grid;
+  gap: 0.6rem;
+}
+
+.section + .section {
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--line);
+}
+
+.field {
+  width: 100%;
+  min-width: 0;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+}
+
+.field[aria-invalid="true"] {
+  border-color: var(--danger);
+}
+
+.note {
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.row {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.row > button {
+  flex-shrink: 0;
+}
+
+.secondary {
+  padding: 0.6rem 1rem;
+  border: 1px solid var(--self);
+  border-radius: 0.5rem;
+  background: none;
+  color: var(--self);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.quiet {
+  border: 0;
+  background: none;
+  color: var(--self);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.lobbyPanel button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.problem {
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--danger);
+  border-radius: 0.5rem;
+}
+
+.invite {
+  display: grid;
+  gap: 0.5rem;
+  width: min(28rem, 90vw);
+  margin-top: 0.75rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  background: var(--panel);
+  pointer-events: auto;
+}
+
+.invite strong {
+  letter-spacing: 0.15em;
+}

@@ -30,6 +30,11 @@ const requiredUrl = (protocols: readonly string[]) =>
 export const webDeployEnvSchema = z.object({
   NEXT_PUBLIC_GAME_SERVER_URL: requiredUrl(["wss:"]),
   NEXT_PUBLIC_POSTHOG_KEY: optionalString(),
+  /** Which sign-in buttons to show. The game server must have these providers set up. */
+  NEXT_PUBLIC_SIGN_IN_PROVIDERS: optionalString().refine(
+    (v) => v === undefined || v.split(",").every((name) => ["google", "github"].includes(name.trim())),
+    "may only have google and github, separated by a comma",
+  ),
 });
 export type WebDeployEnv = z.infer<typeof webDeployEnvSchema>;
 
