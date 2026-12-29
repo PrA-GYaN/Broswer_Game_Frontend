@@ -87,6 +87,7 @@ jobs:
         run: pnpm build
         env:
           NEXT_PUBLIC_GAME_SERVER_URL: ws://localhost:2567
+          NEXT_PUBLIC_SIGN_IN_PROVIDERS: github
 
       - name: Install Playwright browser
         run: pnpm --filter @arena/web exec playwright install --with-deps chromium
@@ -112,13 +113,16 @@ jobs:
           RATE_LIMIT_API_PER_MIN: "5000"
           RATE_LIMIT_SIGN_IN_PER_MIN: "1000"
           RATE_LIMIT_JOIN_PER_MIN: "1000"
+          # Signing in with GitHub, answered by e2e/fake-github.mjs inside the server process.
+          GITHUB_CLIENT_ID: e2e
+          GITHUB_CLIENT_SECRET: e2e-not-a-secret
         run: |
           pnpm install --frozen-lockfile
           pnpm --filter "@arena/game-server..." build
           # Keys for this run only. The server and the migration read .env.
           pnpm --silent keys:new > .env
           pnpm db:migrate
-          nohup pnpm --filter @arena/game-server start > game-server.log 2>&1 &
+          NODE_OPTIONS="--import $PWD/apps/game-server/e2e/fake-github.mjs" nohup pnpm --filter @arena/game-server start > game-server.log 2>&1 &
           for i in $(seq 1 60); do
             curl -fsS http://localhost:2567/healthz > /dev/null && { echo "Game server is up."; exit 0; }
             sleep 1
@@ -133,6 +137,7 @@ jobs:
         env:
           E2E_START_SERVERS: "1"
           E2E_GAME_SERVER: "1"
+          E2E_FAKE_GITHUB: "1"
 
       - name: Game server log (on failure)
         if: failure()

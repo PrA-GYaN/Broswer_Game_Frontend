@@ -4,18 +4,23 @@
  */
 import { expect, test, type Page } from "@playwright/test";
 
+/** The website under test was built with a sign-in button, as for the tests with a game server. */
+const CAN_SIGN_IN = process.env.E2E_FAKE_GITHUB === "1";
+
 type Answer = { status?: number; headers?: Record<string, string>; body: object };
 
 /** Stands in for the game server. `answers` is by path, and what isn't in there works. "unreachable": nothing answers. */
-async function fakeServer(page: Page, answers: Record<string, Answer | ((body: unknown) => Answer)> | "unreachable" = {}): Promise<string[]> {
+async function fakeServer(page: Page, answers: Record<string, Answer | ((body: unknown, query: URLSearchParams) => Answer)> | "unreachable" = {}): Promise<string[]> {
   const calls: string[] = [];
   const defaults: typeof answers = {
     "/api/auth/sign-in/anonymous": { headers: { "set-auth-token": "session" }, body: { user: { name: "Guest-123456" } } },
     "/api/auth/update-user": { body: { status: true } },
     "/api/game-token": () => ({ body: { token: `token-${calls.length}`, expiresAt: new Date(Date.now() + 300_000).toISOString() } }),
+    "/api/stats": { body: { humans: 0, bots: 0, rooms: 0 } },
+    "/api/leaderboard": (_body, query) => ({ body: { mode: "ffa", period: query.get("period"), page: 1, limit: 20, total: 0, entries: [] } }),
     "/matchmake/": { status: 503, body: { code: 503, error: "Not in this test." } },
   };
-  await page.route(/\/(api\/(auth|rooms|game-token)|matchmake)(\/|$)/, async (route) => {
+  await page.route(/\/(api\/(auth|rooms|game-token|stats|leaderboard|users|matches)|matchmake)(\/|\?|$)/, async (route) => {
     const request = route.request();
     if (answers === "unreachable") return route.abort();
     const headers = {
@@ -25,11 +30,11 @@ async function fakeServer(page: Page, answers: Record<string, Answer | ((body: u
       "access-control-expose-headers": "set-auth-token, retry-after",
     };
     if (request.method() === "OPTIONS") return route.fulfill({ status: 204, headers });
-    const { pathname } = new URL(request.url());
+    const { pathname, searchParams } = new URL(request.url());
     calls.push(pathname);
     const all = { ...defaults, ...answers };
-    const found = Object.entries(all).find(([path]) => pathname.startsWith(path))?.[1] ?? { status: 404, body: {} };
-    const answer = typeof found === "function" ? found(request.postDataJSON()) : found;
+    const found = Object.entries(all).find(([path]) => pathname.startsWith(path))?.[1] ?? { status: 404, body: { error: "not_found", message: "Not in this test." } };
+    const answer = typeof found === "function" ? found(request.postDataJSON(), searchParams) : found;
     return route.fulfill({ status: answer.status ?? 200, headers: { ...headers, ...answer.headers }, json: answer.body });
   });
   return calls;
@@ -40,11 +45,12 @@ test("the home page makes the visitor a guest, and leads to the game (F5-T03)", 
   const calls = await fakeServer(page);
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Project Arena" })).toBeVisible();
-  await expect.poll(() => calls).toEqual(["/api/auth/sign-in/anonymous"]);
-  await page.getByRole("link", { name: "Play" }).click();
+  const signIns = () => calls.filter((path) => path === "/api/auth/sign-in/anonymous");
+  await expect.poll(signIns).toHaveLength(1);
+  await page.getByRole("link", { name: "Play", exact: true }).click();
   await expect(page).toHaveURL(/\/play$/);
   await expect(page.getByLabel("Your name")).toHaveValue("Guest-123456");
-  expect(calls).toHaveLength(1);
+  expect(signIns()).toHaveLength(1);
 });
 
 test("/play draws its canvas in the browser only", async ({ page, request }) => {
@@ -158,22 +164,126 @@ test("a mistyped room code is noticed without asking the server", async ({ page 
 });
 
 test("signing in isn't offered until a provider is set up (F5-T06)", async ({ page }) => {
+  test.skip(CAN_SIGN_IN, "this website has one");
   await fakeServer(page);
   await page.goto("/play");
   await expect(page.getByRole("button", { name: "Play now" })).toBeVisible();
   await expect(page.getByRole("button", { name: /Sign in/ })).toHaveCount(0);
 });
 
-for (const [path, heading] of [
-  ["/leaderboard", "Leaderboard"],
-  ["/u/someone", "Player profile"],
-  ["/match/0190a000-0000-7000-8000-000000000000", "Match summary"],
-] as const) {
-  test(`${path} renders`, async ({ page }) => {
-    await page.goto(path);
-    await expect(page.getByRole("heading", { name: heading })).toBeVisible();
+const MATCH_ID = "0190a000-0000-7000-8000-000000000000";
+const matchId = (n: number) => `${MATCH_ID.slice(0, -2)}${String(n).padStart(2, "0")}`;
+const participant = (id: string, name: string, placement: number, more: object = {}) => ({ id, name, bot: false, username: null, placement, score: 10, eliminations: 1, deaths: 1, damageDealt: 50, ratingBefore: null, ratingAfter: null, ...more });
+const ADA = participant("0", "Ada", 1, { username: "ada-123456", ratingBefore: 0, ratingAfter: 2.6 });
+const storedMatch = (n: number, participants: object[] = [ADA, participant("1", "Guest", 2, { ratingBefore: 0, ratingAfter: -1.2 }), participant("2", "[BOT] Rex", 3, { bot: true })]) => ({
+  matchId: matchId(n),
+  mode: "ffa",
+  mapId: "arena-01",
+  endReason: "elimination",
+  durationMs: 95_000,
+  startedAt: "2026-12-29T10:00:00.000Z",
+  endedAt: "2026-12-29T10:01:35.000Z",
+  participants,
+});
+const profile = (stats: object = {}) => ({
+  username: "ada-123456",
+  name: "Ada",
+  ratings: [{ mode: "ffa", rating: 2.6, matches: 1 }],
+  stats: { matches: 3, wins: 1, eliminations: 4, deaths: 2, damageDealt: 1250, averagePlacement: 1.67, ...stats },
+});
+const board = (period: string, page: number, total: number) => ({
+  mode: "ffa",
+  period,
+  page,
+  limit: 20,
+  total,
+  entries: Array.from({ length: Math.min(20, total - 20 * (page - 1)) }, (_, i) => ({ rank: 20 * (page - 1) + i + 1, username: `p-${20 * (page - 1) + i + 1}`, name: `Player ${20 * (page - 1) + i + 1}`, score: period === "weekly" ? 1500 : 12.34 })),
+});
+
+test("the home page shows how many people are playing, and the top 10 (F6 AC4)", async ({ page }) => {
+  await fakeServer(page, { "/api/stats": { body: { humans: 3, bots: 9, rooms: 2 } }, "/api/leaderboard": { body: { ...board("global", 1, 10), limit: 10 } } });
+  await page.goto("/");
+  await expect(page.getByText("3 players are in matches right now.")).toBeVisible();
+  await expect(page.getByRole("region", { name: "Top 10" }).getByRole("rowheader")).toHaveCount(10);
+  await expect(page.getByRole("link", { name: "Player 1", exact: true })).toHaveAttribute("href", "/u/p-1");
+});
+
+test("the leaderboard has pages and a weekly one, and tells a guest that they aren't on it (F6 AC2)", async ({ page }) => {
+  await fakeServer(page, {
+    "/api/leaderboard": (_body, query) => ({ body: board(query.get("period")!, Number(query.get("page")), 25) }),
   });
-}
+  await page.goto("/leaderboard");
+  await expect(page.getByText(CAN_SIGN_IN ? "Sign in to appear on the leaderboard." : "guests don’t appear on the leaderboard")).toBeVisible();
+  await expect(page.getByRole("columnheader", { name: "Rating" })).toBeVisible();
+  await expect(page.getByRole("rowheader")).toHaveCount(20);
+  await expect(page.getByRole("cell", { name: "12.3" }).first()).toBeVisible();
+  await page.getByRole("link", { name: "Next" }).click();
+  await expect(page.getByText("Page 2 of 2")).toBeVisible();
+  await expect(page.getByRole("rowheader")).toHaveCount(5);
+  await expect(page.getByRole("link", { name: "Next" })).toHaveCount(0);
+  await page.getByRole("link", { name: "This week" }).click();
+  await expect(page.getByText("Page 1 of 2")).toBeVisible();
+  await expect(page.getByRole("columnheader", { name: "Score" })).toBeVisible();
+  await expect(page.getByRole("cell", { name: "1,500" }).first()).toBeVisible();
+});
+
+test("a profile shows the stats, and older matches without gaps or repeats (F6 AC3)", async ({ page }) => {
+  const asked: Array<string | null> = [];
+  await fakeServer(page, {
+    "/api/users/ada-123456/matches": (_body, query) => {
+      asked.push(query.get("cursor"));
+      const newer = query.get("cursor") === null;
+      return { body: { matches: (newer ? [5, 4] : [3]).map((n) => ({ ...storedMatch(n), you: "0" })), nextCursor: newer ? matchId(4) : null } };
+    },
+    "/api/users/ada-123456": { body: profile() },
+  });
+  await page.goto("/u/ada-123456");
+  await expect(page.getByRole("heading", { name: "Ada" })).toBeVisible();
+  await expect(page.getByText("1,250")).toBeVisible();
+  const links = page.getByRole("rowheader").getByRole("link");
+  await expect(links).toHaveCount(2);
+  await page.getByRole("button", { name: "Show older matches" }).click();
+  await expect(links).toHaveCount(3);
+  expect(await links.evaluateAll((all) => all.map((a) => a.getAttribute("href")))).toEqual([5, 4, 3].map((n) => `/match/${matchId(n)}`));
+  await expect(page.getByRole("button", { name: "Show older matches" })).toHaveCount(0);
+  expect(asked.at(-1)).toBe(matchId(4));
+  await expect(page.getByRole("cell", { name: "+2.6" }).first()).toBeVisible();
+});
+
+test("a match summary labels bots, and calls guests Guest (F6 AC5)", async ({ page }) => {
+  await fakeServer(page, { [`/api/matches/${matchId(1)}`]: { body: storedMatch(1) } });
+  await page.goto(`/match/${matchId(1)}`);
+  await expect(page.getByRole("rowheader")).toHaveText(["Ada", "Guest", "[BOT] Rex"]);
+  await expect(page.getByRole("rowheader").getByRole("link")).toHaveText(["Ada"]);
+  await expect(page.getByText("1:35 · Last one standing")).toBeVisible();
+  await expect(page.getByRole("cell", { name: "−1.2 (−1.2)" })).toBeVisible();
+});
+
+test("pages of nobody and nothing say so", async ({ page }) => {
+  await fakeServer(page);
+  await page.goto("/u/nobody");
+  await expect(page.getByRole("heading", { name: "Player not found" })).toBeVisible();
+  await page.goto(`/match/${MATCH_ID}`);
+  await expect(page.getByText("There is no result for this match.")).toBeVisible();
+});
+
+test("a page that couldn't be loaded can try again", async ({ page }) => {
+  await fakeServer(page, "unreachable");
+  await page.goto("/leaderboard");
+  await expect(page.getByText("This couldn’t be loaded.")).toBeVisible();
+  await page.unrouteAll();
+  await fakeServer(page);
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(page.getByText("Nobody is on this leaderboard yet.")).toBeVisible();
+});
+
+test("a sign-in that didn't work says so, and the guest stays", async ({ page }) => {
+  await fakeServer(page);
+  await page.goto("/play?room=ABC234&signin=failed&error=access_denied");
+  await expect(page.getByText("Couldn’t sign you in")).toBeVisible();
+  await expect(page.getByLabel("Your name")).toHaveValue("Guest-123456");
+  await expect(page).toHaveURL(/\/play\?room=ABC234$/);
+});
 
 test("the web health endpoint responds", async ({ request }) => {
   const res = await request.get("/api/health");

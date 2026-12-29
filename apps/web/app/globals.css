@@ -47,6 +47,7 @@ a {
 .page nav {
   margin-top: 2.5rem;
   display: flex;
+  flex-wrap: wrap;
   gap: 1.5rem;
 }
 
@@ -70,6 +71,123 @@ a {
 
 .button:hover {
   filter: brightness(1.12);
+}
+
+.button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.button.outline {
+  padding: 0.6rem 1rem;
+  border: 1px solid var(--self);
+  background: none;
+  color: var(--self);
+}
+
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.muted {
+  color: var(--muted);
+}
+
+/* Keeps its line while the number is on its way. */
+.online {
+  min-height: 1.5em;
+}
+
+.note {
+  margin: 1rem 0;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  background: var(--panel);
+}
+
+.note p {
+  margin: 0.25rem 0 0.75rem;
+}
+
+.page .tabs {
+  margin: 1.5rem 0 1rem;
+}
+
+.tabs a[aria-current="page"] {
+  color: var(--text);
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.page .pages {
+  margin-top: 1rem;
+}
+
+/* Wide tables scroll by themselves on a phone. */
+.scroll {
+  overflow-x: auto;
+}
+
+.data {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.data th,
+.data td {
+  padding: 0.45rem 0.75rem;
+  border-bottom: 1px solid var(--line);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.data thead th {
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.data tbody th {
+  font-weight: 600;
+}
+
+.data th[scope="row"],
+.data th:first-child,
+.data td:first-child,
+.data th.text {
+  text-align: left;
+}
+
+.data tr[data-self="true"] {
+  background: rgb(79 209 255 / 0.12);
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr));
+  gap: 0.75rem;
+  margin: 1.5rem 0;
+}
+
+.facts div {
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  background: var(--panel);
+}
+
+.facts dt {
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.facts dd {
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 700;
 }
 
 .controls {

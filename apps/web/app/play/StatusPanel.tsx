@@ -3,7 +3,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { ScoreTable } from "./Hud";
 import { refusalText } from "./refusals";
-import { WAKING_UP, useSlow } from "./useSlow";
+import { WAKING_UP, useSlow } from "../../lib/useSlow";
 import styles from "./play.module.css";
 
 const LOST: Record<Extract<GameStatus, { kind: "lost" }>["reason"], [title: string, text: string]> = {
@@ -75,6 +75,7 @@ export function StatusPanel({ view: { status, match }, onRetry, onPlayAgain, onL
           text={status.kind === "connected" ? `The room closes in ${match.secondsLeft} s.` : "The room has closed."}
         >
           <ScoreTable rows={match.scores} final />
+          <Link href={`/match/${match.matchId}`}>Match summary</Link>
           {playAgain}
         </Panel>
       );

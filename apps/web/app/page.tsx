@@ -1,10 +1,9 @@
 import Link from "next/link";
-import { GuestSession } from "../components/GuestSession";
+import { PlayersOnline, TopPlayers } from "./HomeLive";
 
 export default function HomePage() {
   return (
     <main className="page">
-      <GuestSession />
       <h1>Project Arena</h1>
       <p className="lead">A top-down laser arena for 2 to 8 players. Three minutes, a shrinking safe zone, last one standing.</p>
       <p>
@@ -12,6 +11,7 @@ export default function HomePage() {
           Play
         </Link>
       </p>
+      <PlayersOnline />
       <h2>Controls</h2>
       <dl className="controls">
         <dt>W A S D</dt>
@@ -23,9 +23,7 @@ export default function HomePage() {
         <dt>Shift</dt>
         <dd>Shield</dd>
       </dl>
-      <nav>
-        <Link href="/leaderboard">Leaderboard</Link>
-      </nav>
+      <TopPlayers />
     </main>
   );
 }

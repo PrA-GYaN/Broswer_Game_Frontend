@@ -1,0 +1,79 @@
+"use client";
+
+import type { MatchDetail } from "@arena/game-client/access";
+import Link from "next/link";
+import { LoadProblem, Loading } from "../../../components/LoadStatus";
+import { SiteNav } from "../../../components/SiteNav";
+import { formatDate, formatDuration, formatRating, formatRatingChange } from "../../../lib/format";
+import { readApi } from "../../../lib/read-api";
+import { useLoad } from "../../../lib/useLoad";
+
+const ENDINGS: Record<MatchDetail["endReason"], string> = {
+  elimination: "Last one standing",
+  time: "Time ran out",
+  abandoned: "All players left",
+};
+
+/** A finished match with everyone who took part (F6-T04). The server labels the bots, and calls guests "Guest". */
+export function MatchSummary({ id }: { id: string }) {
+  const { result, retry } = useLoad(id, () => readApi.match(id));
+  return (
+    <main className="page">
+      <h1>Match summary</h1>
+      {result.status === "loading" && <Loading />}
+      {result.status === "failed" &&
+        (result.refusal.reason === "not_found" ? (
+          <>
+            <p className="lead">There is no result for this match. If it has only just ended, it may take a moment.</p>
+            <button className="button outline" onClick={retry}>
+              Look again
+            </button>
+          </>
+        ) : (
+          <LoadProblem refusal={result.refusal} onRetry={retry} />
+        ))}
+      {result.status === "loaded" && <Result match={result.data} />}
+      <SiteNav />
+    </main>
+  );
+}
+
+function Result({ match: { endReason, endedAt, durationMs, participants } }: { match: MatchDetail }) {
+  return (
+    <>
+      <p className="lead">
+        {formatDate(endedAt)} · {formatDuration(durationMs)} · {ENDINGS[endReason]}
+      </p>
+      <div className="scroll">
+        <table className="data">
+          <thead>
+            <tr>
+              <th scope="col">Place</th>
+              <th scope="col" className="text">
+                Player
+              </th>
+              <th scope="col">Kills</th>
+              <th scope="col">Damage</th>
+              <th scope="col">Score</th>
+              <th scope="col">Rating</th>
+            </tr>
+          </thead>
+          <tbody>
+            {participants
+              .toSorted((a, b) => a.placement - b.placement)
+              .map(({ id, name, username, placement, eliminations, damageDealt, score, ratingBefore, ratingAfter }) => (
+                <tr key={id}>
+                  <td>{placement}</td>
+                  <th scope="row">{username ? <Link href={`/u/${username}`}>{name}</Link> : name}</th>
+                  <td>{eliminations}</td>
+                  <td>{damageDealt}</td>
+                  <td>{score}</td>
+                  <td>{ratingBefore !== null && ratingAfter !== null ? `${formatRating(ratingAfter)} (${formatRatingChange(ratingBefore, ratingAfter)})` : "–"}</td>
+                </tr>
+              ))}
+          </tbody>
+        </table>
+      </div>
+    </>
+  );
+}

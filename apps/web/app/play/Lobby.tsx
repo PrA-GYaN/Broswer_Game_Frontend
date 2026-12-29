@@ -1,23 +1,22 @@
 import type { JoinTarget } from "@arena/game-client";
-import { DISPLAY_NAME_MAX, DISPLAY_NAME_MIN, NameRefusedError, refusalOfJoin, roomCodeSchema, type Player, type Refusal, type SignInProvider } from "@arena/game-client/access";
-import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { DISPLAY_NAME_MAX, DISPLAY_NAME_MIN, NameRefusedError, refusalOfJoin, roomCodeSchema, type Refusal, type SignInProvider } from "@arena/game-client/access";
+import { useRef, useState } from "react";
+import { CAN_SIGN_IN, SignInButtons } from "../../components/SignInButtons";
+import { SiteNav } from "../../components/SiteNav";
 import { access } from "../../lib/player-access";
-import { enabledProviders } from "../../lib/sign-in-providers";
+import { startSignIn, usePlayer } from "../../lib/sign-in";
 import { refusalText } from "./refusals";
-import { WAKING_UP, useSlow } from "./useSlow";
+import { WAKING_UP, useSlow } from "../../lib/useSlow";
 import styles from "./play.module.css";
-
-const PROVIDERS = enabledProviders(process.env.NEXT_PUBLIC_SIGN_IN_PROVIDERS);
-const PROVIDER_NAMES: Record<SignInProvider, string> = { google: "Google", github: "GitHub" };
 
 /** Before a match: the player's name, and which room to play in (F5-T04, F5-T06, F5-T07). */
 export function Lobby({ invitation, onJoin }: { invitation: string; onJoin: (target: JoinTarget) => void }) {
-  const [player, setPlayer] = useState<Player | undefined>(() => access.known);
+  const { player, setPlayer, signInFailed } = usePlayer(() => access.known);
   /** What the player has typed. Undefined or empty: they keep the name they have. */
   const [typedName, setTypedName] = useState<string>();
   const [nameProblem, setNameProblem] = useState<string>();
-  const [refusal, setRefusal] = useState<Refusal>();
+  /** Undefined: nothing has been tried since the player came here. */
+  const [refusal, setRefusal] = useState<Refusal | "none">();
   const [bots, setBots] = useState(false);
   const [code, setCode] = useState(invitation);
   const [codeProblem, setCodeProblem] = useState(() => (invitation && !roomCodeSchema.safeParse(invitation).success ? CODE_HINT : undefined));
@@ -26,37 +25,11 @@ export function Lobby({ invitation, onJoin }: { invitation: string; onJoin: (tar
   const nameField = useRef<HTMLInputElement>(null);
   const invited = roomCodeSchema.safeParse(invitation);
 
-  useEffect(() => {
-    let gone = false;
-    const show = (found: Player) => void (gone || setPlayer(found));
-    const url = new URL(window.location.href);
-    const signIn = url.searchParams.get("signin");
-    if (!signIn) {
-      // If it fails, joining tries again and shows why.
-      access.player().then(show, () => undefined);
-    } else {
-      // Better Auth adds its error to the address after a failed sign-in.
-      const done = signIn === "done" && !url.searchParams.has("error") ? access.completeSignIn() : Promise.reject(new Error("The sign-in was not completed."));
-      done
-        .then(show, () => {
-          if (gone) return;
-          setRefusal({ reason: "unauthorized" });
-          access.player().then(show, () => undefined);
-        })
-        .finally(() => {
-          if (gone) return;
-          for (const name of ["signin", "error", "error_description"]) url.searchParams.delete(name);
-          window.history.replaceState(null, "", url);
-        });
-    }
-    return () => void (gone = true);
-  }, []);
-
   /** Runs something that asks the server, and shows what goes wrong. */
   async function attempt(action: () => Promise<void>) {
     setBusy(true);
     setNameProblem(undefined);
-    setRefusal(undefined);
+    setRefusal("none");
     try {
       await action();
     } catch (error) {
@@ -82,12 +55,10 @@ export function Lobby({ invitation, onJoin }: { invitation: string; onJoin: (tar
   };
 
   const signIn = (provider: SignInProvider) =>
-    attempt(async () => {
-      const back = (result: string) => `/play?${new URLSearchParams({ ...(invited.success && { room: invited.data }), signin: result })}`;
-      window.location.assign(await access.signInUrl(provider, back("done"), back("failed")));
-    });
+    attempt(() => startSignIn(provider));
 
-  const problem = refusal && refusalText(refusal);
+  const shown = refusal ?? (signInFailed ? ({ reason: "unauthorized" } as const) : "none");
+  const problem = shown === "none" ? undefined : refusalText(shown);
   return (
     <main className={styles.lobby} data-status="lobby">
       <div className={styles.lobbyPanel}>
@@ -195,17 +166,14 @@ export function Lobby({ invitation, onJoin }: { invitation: string; onJoin: (tar
             Sign out
           </button>
         ) : (
-          PROVIDERS.length > 0 && (
-            <div className={styles.row}>
-              {PROVIDERS.map((provider) => (
-                <button key={provider} className={styles.secondary} disabled={busy} onClick={() => void signIn(provider)}>
-                  Sign in with {PROVIDER_NAMES[provider]}
-                </button>
-              ))}
-            </div>
+          CAN_SIGN_IN && (
+            <section className={styles.section} aria-label="Account">
+              <p className={styles.note}>Sign in to keep your matches and rating, and to appear on the leaderboard.</p>
+              <SignInButtons disabled={busy} onSignIn={(provider) => void signIn(provider)} />
+            </section>
           )
         )}
-        <Link href="/">Home</Link>
+        <SiteNav />
       </div>
     </main>
   );

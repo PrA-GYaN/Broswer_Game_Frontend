@@ -13,6 +13,8 @@ class FakeServer {
   /** Sessions that are still good. */
   readonly sessions = new Map<string, string>();
   cookieSession: string | undefined;
+  /** The bearer token of the last sign-in with a provider. */
+  upgrading: string | undefined;
   /** Answers instead of the server, by path. */
   readonly overrides = new Map<string, () => Response>();
   #guests = 0;
@@ -33,7 +35,7 @@ class FakeServer {
       this.sessions.set(session, `Guest-${this.#guests}`);
       return Response.json({ user: { name: `Guest-${this.#guests}` } }, { headers: { "set-auth-token": session } });
     }
-    if (path === "/api/auth/get-session") return Response.json(name ? { user: { name } } : null);
+    if (path === "/api/auth/get-session") return Response.json(name ? { user: { name, username: `${name.toLowerCase()}-123456` } } : null);
     if (path === "/api/auth/update-user") {
       if (!name) return Response.json({ code: "UNAUTHORIZED", message: "Unauthorized" }, { status: 401 });
       const wanted = (JSON.parse(init.body as string) as { name: string }).name;
@@ -47,7 +49,10 @@ class FakeServer {
       return Response.json({ token: `token-${++this.#tokens}-${name}`, expiresAt: new Date(this.now + 5 * 60_000).toISOString() });
     }
     if (path === "/api/rooms/ABC234") return bearer?.startsWith("token-") ? Response.json({ roomId: "room-1" }) : signedOut();
-    if (path === "/api/auth/sign-in/social") return Response.json({ url: "https://accounts.example/authorize", redirect: true });
+    if (path === "/api/auth/sign-in/social") {
+      this.upgrading = bearer;
+      return Response.json({ url: "https://accounts.example/authorize", redirect: true });
+    }
     if (path === "/api/auth/sign-out") return Response.json({ success: true });
     return Response.json({ error: "not_found", message: "There is nothing here." }, { status: 404 });
   }) as typeof fetch;
@@ -206,11 +211,31 @@ describe("Google and GitHub accounts", () => {
     const { server, storage, access } = setup();
     expect(await access.signInUrl("google", "/play?signin=done", "/play?signin=failed")).toBe("https://accounts.example/authorize");
     server.cookieSession = "Ada";
-    expect(await access.completeSignIn()).toEqual({ name: "Ada", account: true, named: true });
+    expect(await access.completeSignIn()).toEqual({ name: "Ada", account: true, named: true, username: "ada-123456" });
     await access.setName("Ada L");
     expect(await access.gameToken()).toBe("token-1-Ada L");
     expect(server.calls.every((call) => call.startsWith("website "))).toBe(true);
-    expect(setup(storage, server).access.known).toEqual({ name: "Ada L", account: true, named: true });
+    expect(setup(storage, server).access.known).toEqual({ name: "Ada L", account: true, named: true, username: "ada-123456" });
+    expect(server.upgrading).toBeUndefined();
+  });
+  it("tell the server which guest signs in, so that their matches and rating come along (F6-T05)", async () => {
+    const { server, access } = setup();
+    await access.player();
+    await access.signInUrl("github", "/play?signin=done", "/play?signin=failed");
+    expect(server.upgrading).toBe("session-1");
+    expect(server.calls.at(-1)).toBe("website POST /api/auth/sign-in/social");
+  });
+  it("replace the guest in other tabs too, whose session has ended", async () => {
+    const { server, storage, access: tab } = setup();
+    await tab.gameToken();
+    const other = setup(storage, server).access;
+    server.cookieSession = "Ada";
+    await other.completeSignIn();
+    server.sessions.clear();
+    expect(await tab.renewGameToken()).toBe("token-2-Ada");
+    expect(tab.known).toMatchObject({ name: "Ada", account: true });
+    expect(setup(storage, server).access.known).toMatchObject({ name: "Ada", account: true });
+    expect(server.count("/api/auth/sign-in/anonymous")).toBe(1);
   });
   it("don't replace the guest when the sign-in didn't work", async () => {
     const { access } = setup();
