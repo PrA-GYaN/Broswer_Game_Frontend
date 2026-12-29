@@ -1,6 +1,9 @@
 import { ColyseusSDK, type Room } from "@colyseus/sdk";
 import {
   ARENA_ROOM,
+  BULLET_END_MESSAGE,
+  BULLET_START_MESSAGE,
+  CORE_MODE,
   INPUT_MESSAGE,
   MATCH_SUMMARY_MESSAGE,
   PING_MESSAGE,
@@ -9,13 +12,18 @@ import {
   RECONNECTION_WINDOW_S,
   arenaJoinOptions,
   arenaStateSchema,
+  bulletEndMsgSchema,
+  bulletStartMsgSchema,
   matchSummarySchema,
   privateHostOptions,
   privateJoinOptions,
   type ArenaStateSnapshot,
+  type BulletEnd,
+  type BulletStart,
   type InputMsg,
   type MatchSummary,
   type PingMsg,
+  type Weapon,
 } from "@pragyan0000/arena-protocol";
 import type { JoinAccess } from "../access/PlayerAccess.js";
 import { RefusedError, refusalOfJoin } from "../access/refusal.js";
@@ -49,6 +57,9 @@ export interface ConnectionEvents extends TransportCounters {
   state(snapshot: ArenaStateSnapshot): void;
   /** The final result, once, when the match ends. */
   summary(summary: MatchSummary): void;
+  /** The bullets fired, and those that ended, in one tick. */
+  bulletsStarted(bullets: readonly BulletStart[]): void;
+  bulletsEnded(bullets: readonly BulletEnd[]): void;
   rtt(ms: number): void;
   /** The connection dropped. The server holds the slot until `deadlineMs` (performance.now()). */
   dropped(deadlineMs: number): void;
@@ -86,8 +97,8 @@ export class ArenaConnection {
   }
 
   /** Rejects with a RefusedError when the server doesn't let the player in, or can't be reached. */
-  async join(target: JoinTarget): Promise<void> {
-    const room = await this.#joinRoom(target);
+  async join(target: JoinTarget, weapon: Weapon): Promise<void> {
+    const room = await this.#joinRoom(target, weapon);
     // Before the first state arrives, so that every message after the handshake is counted and delayed.
     tapTransport(room.connection as unknown as TappableConnection, this.#latency, this.#events);
     if (this.#disposed) {
@@ -112,6 +123,8 @@ export class ArenaConnection {
       if (summary.success) this.#events.summary(summary.data);
       else console.warn("The match summary can't be read:", summary.error.message);
     });
+    room.onMessage(BULLET_START_MESSAGE, (message: unknown) => this.#events.bulletsStarted(bulletStartMsgSchema.parse(message)));
+    room.onMessage(BULLET_END_MESSAGE, (message: unknown) => this.#events.bulletsEnded(bulletEndMsgSchema.parse(message)));
     room.onDrop(() => this.#onDrop());
     room.onReconnect(() => this.#onReconnect());
     room.onLeave((code) => this.#onLeave(code));
@@ -131,13 +144,13 @@ export class ArenaConnection {
     void this.#room?.leave().catch(() => undefined);
   }
 
-  async #joinRoom(target: JoinTarget): Promise<Room> {
+  async #joinRoom(target: JoinTarget, weapon: Weapon): Promise<Room> {
     let renewed = false;
     for (let attempt = 1; ; ) {
       // Every join needs a valid token. Coming back to a held slot doesn't, and doesn't come through here.
       this.#sdk.auth.token = await (renewed ? this.#access.renewGameToken() : this.#access.gameToken());
       try {
-        return await this.#enter(target);
+        return await this.#enter(target, weapon);
       } catch (error) {
         const refusal = refusalOfJoin(error);
         if (refusal.reason === "unauthorized" && !renewed && !this.#disposed) renewed = true;
@@ -148,14 +161,14 @@ export class ArenaConnection {
     }
   }
 
-  async #enter(target: JoinTarget): Promise<Room> {
+  async #enter(target: JoinTarget, weapon: Weapon): Promise<Room> {
     switch (target.kind) {
       case "public":
-        return this.#sdk.joinOrCreate(ARENA_ROOM, arenaJoinOptions());
+        return this.#sdk.joinOrCreate(ARENA_ROOM, arenaJoinOptions(CORE_MODE, weapon));
       case "host":
-        return this.#sdk.create(PRIVATE_ARENA_ROOM, privateHostOptions(target.bots));
+        return this.#sdk.create(PRIVATE_ARENA_ROOM, privateHostOptions(target.bots, CORE_MODE, weapon));
       case "code":
-        return this.#sdk.joinById(await this.#access.findRoom(target.code), privateJoinOptions(target.code));
+        return this.#sdk.joinById(await this.#access.findRoom(target.code), privateJoinOptions(target.code, weapon));
     }
   }
 

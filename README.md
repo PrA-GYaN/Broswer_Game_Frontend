@@ -4,7 +4,7 @@ The browser side of Project Arena, a real-time multiplayer arena game: the Next.
 
 The game server, shared game rules and message formats live in the backend repository, [Broswer_Game_Backend](https://github.com/PrA-GYaN/Broswer_Game_Backend).
 
-**Status:** Sprint F6 (backend Sprint 6): leaderboards, player profiles with their match history, and match summaries. A visitor is a guest with a name of their choice, plays complete matches with other players and labelled bots, and can invite friends to a private room. Guests who sign in with Google or GitHub keep their matches and rating. Sign-in is built, but hidden until the providers are set up.
+**Status:** Sprint F7 (backend Sprint 7): before a match, each player picks the laser or one of four guns. A visitor is a guest with a name of their choice, plays complete matches with other players and labelled bots, and can invite friends to a private room. Guests who sign in with Google or GitHub keep their matches and rating. Sign-in is built, but hidden until the providers are set up.
 
 ## Local development
 
@@ -20,11 +20,11 @@ To play against a local game server, start it from the backend repository (its R
 
 ## Playing and testing
 
-`/play` starts with a lobby: choose a name, then the public arena, a new private room, or the code of one. Bots fill the public arena, so one player is enough. WASD moves, the mouse aims and fires, Space dashes and Shift shields.
+`/play` starts with a lobby: choose a name and a weapon, then the public arena, a new private room, or the code of one. Bots fill the public arena, so one player is enough. WASD moves, the mouse aims and fires, Space dashes, Shift shields (laser only) and R reloads (guns only). The button at the bottom right switches the sound off.
 
 | In the URL | What it does |
 |---|---|
-| `?room=ABC234` | Joins this private room. A player who has already chosen a name goes straight in |
+| `?room=ABC234` | Joins this private room. A player who has already chosen a name and a weapon goes straight in |
 | `?rtt=150&jitter=30&stall=2` | Simulates a poor connection: 150 ms more round trip, ±30 ms jitter, 2 % of messages stalled. Nothing is ever dropped or reordered |
 | `?interp=200` | Draws other players this many ms in the past (default 120) |
 | `?debug=1` | Opens the debug overlay. The key below Esc toggles it |

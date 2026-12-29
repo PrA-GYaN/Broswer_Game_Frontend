@@ -275,11 +275,11 @@ importers:
         specifier: 0.18.10
         version: 0.18.10(typescript@6.0.3)(zod@4.6.7)
       '@pragyan0000/arena-game-core':
-        specifier: 0.7.0
-        version: 0.7.0
+        specifier: 0.8.0
+        version: 0.8.0
       '@pragyan0000/arena-protocol':
-        specifier: 0.7.0
-        version: 0.7.0(@colyseus/schema@5.0.53(typescript@6.0.3))
+        specifier: 0.8.0
+        version: 0.8.0(@colyseus/schema@5.0.53(typescript@6.0.3))
       pixi.js:
         specifier: 8.24.0
         version: 8.24.0
@@ -886,11 +886,11 @@ packages:
     engines: {node: '>=20'}
     hasBin: true
 
-  '@pragyan0000/arena-game-core@0.7.0':
-    resolution: {integrity: sha512-HJFpoxnA9DDRFZ6OMHKkwBo6F7j8c6/02ok62/rMA3unJHLbCdYRnPSi7MWW80za9A/ZnHiumZSe67yaKiAxdw==}
+  '@pragyan0000/arena-game-core@0.8.0':
+    resolution: {integrity: sha512-hvilpUhc0b+Md8TgK4VbfM4qkUElFiNJY0LJee3NHH4IM4JwCRoN94PxlMKJqXqUYnQR+EyxEZAun2zpKLvwpg==}
 
-  '@pragyan0000/arena-protocol@0.7.0':
-    resolution: {integrity: sha512-cHykM/okWZCeGLyptiz++aNooD/FzACQ2iVUwTECn9cLi7QfrkZEiS2ttsxoHwsa9XISx26GupKGj9woLsTs/w==}
+  '@pragyan0000/arena-protocol@0.8.0':
+    resolution: {integrity: sha512-JBhrVkQPoWzkagv2/a6MhrtNqhy7OcaImmcw+O1ajL0L5NgxXRm424Nix0ntEOQTCwd0E1iC/BHTa/LBjsh/EQ==}
     peerDependencies:
       '@colyseus/schema': ^5.0.53
 
@@ -2505,9 +2505,9 @@ snapshots:
     dependencies:
       playwright: 1.66.0
 
-  '@pragyan0000/arena-game-core@0.7.0': {}
+  '@pragyan0000/arena-game-core@0.8.0': {}
 
-  '@pragyan0000/arena-protocol@0.7.0(@colyseus/schema@5.0.53(typescript@6.0.3))':
+  '@pragyan0000/arena-protocol@0.8.0(@colyseus/schema@5.0.53(typescript@6.0.3))':
     dependencies:
       '@colyseus/schema': 5.0.53(typescript@6.0.3)
       zod: 4.6.7

@@ -6,6 +6,7 @@ import {
   PLAYER_SPEED,
   advancePlayer,
   createPlayer,
+  createState,
   step,
   type GameState,
 } from "@pragyan0000/arena-game-core";
@@ -18,7 +19,7 @@ const ME = "me";
 
 /** The parts of ArenaMatchRoom that matter here: a queue, 1 credit per tick, 6 banked, at most 2 inputs per tick. */
 class FakeServer {
-  sim: GameState = { tick: 100, rng: { seed: 1 }, players: [createPlayer(ME, 800, 450), createPlayer("other", 1100, 450)], match: null };
+  sim: GameState = { ...createState(1), tick: 100, players: [createPlayer(ME, 800, 450), createPlayer("other", 1100, 450)] };
   phase: MatchPhase = "playing";
   queue: InputMsg[] = [];
   credits = 0;

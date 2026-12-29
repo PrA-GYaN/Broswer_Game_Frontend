@@ -3,6 +3,8 @@ import {
   ACCESS_UNAVAILABLE_CODE,
   ARENA_ROOM,
   BANNED_CODE,
+  BULLET_END_MESSAGE,
+  BULLET_START_MESSAGE,
   GAME_TOKEN_REJECTED_CODE,
   MATCH_STARTED_CODE,
   MATCH_SUMMARY_MESSAGE,
@@ -10,6 +12,7 @@ import {
   PROTOCOL_MISMATCH_CODE,
   PROTOCOL_VERSION,
   ROOM_CODE_REJECTED_CODE,
+  type Weapon,
 } from "@pragyan0000/arena-protocol";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { JoinAccess } from "../src/access/PlayerAccess.js";
@@ -17,7 +20,7 @@ import { RefusedError } from "../src/access/refusal.js";
 import { ArenaConnection, type JoinTarget } from "../src/net/ArenaConnection.js";
 
 /** The rooms refuse with these codes, one after the other, and then keep to the last. */
-function join(target: JoinTarget, codes: ReadonlyArray<number | undefined>, access: Partial<JoinAccess> = {}) {
+function join(target: JoinTarget, codes: ReadonlyArray<number | undefined>, access: Partial<JoinAccess> = {}, weapon: Weapon = "laser") {
   const calls: Array<{ method: string; room: string; options: unknown; token: string }> = [];
   let tokens = 0;
   const auth = { token: "" };
@@ -33,19 +36,19 @@ function join(target: JoinTarget, codes: ReadonlyArray<number | undefined>, acce
     { rttMs: 0, jitterMs: 0, stallPercent: 0 },
     {} as ConstructorParameters<typeof ArenaConnection>[3],
   );
-  return { calls, connection, joined: connection.join(target) };
+  return { calls, connection, joined: connection.join(target, weapon) };
 }
 const PUBLIC: JoinTarget = { kind: "public" };
 const CODE: JoinTarget = { kind: "code", code: "ABC234" };
 
-describe("which room", () => {
+describe("which room, and with which weapon", () => {
   it("joins the public arena, hosts a private room, or joins one by its code", async () => {
-    const attempts = [join(PUBLIC, [403]), join({ kind: "host", bots: true }, [403]), join(CODE, [403])];
+    const attempts = [join(PUBLIC, [403], {}, "sniper"), join({ kind: "host", bots: true }, [403], {}, "smg"), join(CODE, [403])];
     await Promise.allSettled(attempts.map(({ joined }) => joined));
     expect(attempts.map(({ calls }) => calls)).toEqual([
-      [{ method: "joinOrCreate", room: ARENA_ROOM, options: { protocolVersion: PROTOCOL_VERSION, mode: "ffa" }, token: "token-0" }],
-      [{ method: "create", room: PRIVATE_ARENA_ROOM, options: { protocolVersion: PROTOCOL_VERSION, mode: "ffa", bots: true }, token: "token-0" }],
-      [{ method: "joinById", room: "room-1", options: { protocolVersion: PROTOCOL_VERSION, code: "ABC234" }, token: "token-0" }],
+      [{ method: "joinOrCreate", room: ARENA_ROOM, options: { protocolVersion: PROTOCOL_VERSION, mode: "ffa", weapon: "sniper" }, token: "token-0" }],
+      [{ method: "create", room: PRIVATE_ARENA_ROOM, options: { protocolVersion: PROTOCOL_VERSION, mode: "ffa", bots: true, weapon: "smg" }, token: "token-0" }],
+      [{ method: "joinById", room: "room-1", options: { protocolVersion: PROTOCOL_VERSION, code: "ABC234", weapon: "laser" }, token: "token-0" }],
     ]);
   });
 });
@@ -129,14 +132,14 @@ describe("in the room", () => {
       leave: async () => 4000,
     };
     const gameToken = vi.fn(async () => "token");
-    const events = Object.fromEntries(["sent", "received", "joined", "state", "summary", "rtt", "dropped", "reconnected", "left"].map((name) => [name, vi.fn()]));
+    const events = Object.fromEntries(["sent", "received", "joined", "state", "summary", "bulletsStarted", "bulletsEnded", "rtt", "dropped", "reconnected", "left"].map((name) => [name, vi.fn()]));
     const connection = new ArenaConnection(
       { auth: { token: "" }, joinOrCreate: async () => room } as unknown as ConstructorParameters<typeof ArenaConnection>[0],
       { gameToken, renewGameToken: gameToken, findRoom: async () => "room-1" },
       { rttMs: 0, jitterMs: 0, stallPercent: 0 },
       events as unknown as ConstructorParameters<typeof ArenaConnection>[3],
     );
-    await connection.join(PUBLIC);
+    await connection.join(PUBLIC, "laser");
     return { on, pings, events, gameToken, connection };
   }
 
@@ -161,6 +164,17 @@ describe("in the room", () => {
     on["reconnect"]!();
     expect(events["reconnected"]).toHaveBeenCalledOnce();
     expect(gameToken).toHaveBeenCalledOnce();
+    connection.dispose();
+  });
+
+  it("passes on the bullets that start and end", async () => {
+    const { on, events, connection } = await enter();
+    const started = [{ id: 1, shooterId: "foe", weapon: "smg", x: 1, y: 2, angle: 0.5, tick: 100, headStart: 3 }];
+    on[BULLET_START_MESSAGE]!(started);
+    expect(events["bulletsStarted"]).toHaveBeenCalledWith(started);
+    const ended = [{ id: 1, tick: 104, reason: "hit", x: 120, y: 2, targetId: "me" }];
+    on[BULLET_END_MESSAGE]!(ended);
+    expect(events["bulletsEnded"]).toHaveBeenCalledWith(ended);
     connection.dispose();
   });
 

@@ -1,8 +1,10 @@
-import { ARENA_HEIGHT, ARENA_WIDTH, LASER_RANGE, MAX_HP, PICKUP_RADIUS, PLAYER_RADIUS } from "@pragyan0000/arena-game-core";
+import { ARENA_HEIGHT, ARENA_WIDTH, LASER_RANGE, MAX_HP, PICKUP_RADIUS, PLAYER_RADIUS, gunOf, type WeaponId } from "@pragyan0000/arena-game-core";
 import type { ArenaStateSnapshot, PickupKind } from "@pragyan0000/arena-protocol";
 import { Application, Container, Graphics, Text } from "pixi.js";
+import type { DrawnBullet, Impact } from "../netcode/BulletTracks.js";
 import { COLORS, colorOf } from "./colors.js";
 import { fitArena, toWorld, type Viewport } from "./viewport.js";
+import { BULLET_LOOKS, WEAPON_LOOKS } from "./weapons.js";
 
 /** What is drawn of one player this frame. */
 export interface DrawnPlayer {
@@ -15,11 +17,16 @@ export interface DrawnPlayer {
   readonly alive: boolean;
   readonly shielded: boolean;
   readonly dashing: boolean;
+  readonly weapon: WeaponId;
 }
 
 const LASER_MS = 140;
 const GHOST_MS = 180;
 const HIT_FLASH_MS = 150;
+const IMPACT_MS = 160;
+const MUZZLE_MS = 50;
+/** The barrel is back in place after this. */
+const KICK_MS = 110;
 const GRID = 100;
 /** Room a player's name needs below them. */
 const LABEL_SPACE = 50;
@@ -43,6 +50,7 @@ export class Renderer {
   readonly #zone = new Graphics();
   readonly #nextZone = new Graphics();
   readonly #pickups = new Container();
+  readonly #bullets = new Graphics();
   readonly #effects = new Container();
   readonly #players = new Container();
   readonly #playerViews = new Map<string, PlayerView>();
@@ -85,7 +93,7 @@ export class Renderer {
     // The zone can be larger than the arena, so everything is cut off at the walls.
     const mask = new Graphics().rect(0, 0, ARENA_WIDTH, ARENA_HEIGHT).fill(0xffffff);
     this.#world.mask = mask;
-    this.#world.addChild(mask, floor, this.#zone, this.#nextZone, this.#pickups, this.#effects, this.#players, wall);
+    this.#world.addChild(mask, floor, this.#zone, this.#nextZone, this.#pickups, this.#bullets, this.#effects, this.#players, wall);
     this.#app.stage.addChild(this.#world);
   }
 
@@ -129,8 +137,8 @@ export class Renderer {
   }
 
   drawPlayers(players: Readonly<Record<string, DrawnPlayer>>, selfId: string, nowMs: number): void {
-    syncViews(this.#playerViews, players, (id, { name }) => {
-      const view = new PlayerView(id === selfId ? COLORS.self : colorOf(id), name, id === selfId);
+    syncViews(this.#playerViews, players, (id, { name, weapon }) => {
+      const view = new PlayerView(id === selfId ? COLORS.self : colorOf(id), name, id === selfId, weapon);
       this.#players.addChild(view);
       return view;
     });
@@ -149,6 +157,40 @@ export class Renderer {
     view.position.set(from.x, from.y);
     view.rotation = aim;
     this.#addEffect(view, nowMs, LASER_MS);
+  }
+
+  /** The flash and the recoil of a gun. */
+  gunshot(shooterId: string, nowMs: number): void {
+    const shooter = this.#playerViews.get(shooterId);
+    if (!shooter) return;
+    shooter.kick(nowMs);
+    const { length, width } = WEAPON_LOOKS[shooter.weapon];
+    const flash = new Graphics().poly([0, -width, width * 2.2, 0, 0, width]).fill({ color: COLORS.muzzle, alpha: 0.9 });
+    flash.position.set(shooter.x + Math.cos(shooter.aim) * length, shooter.y + Math.sin(shooter.aim) * length);
+    flash.rotation = shooter.aim;
+    this.#addEffect(flash, nowMs, MUZZLE_MS);
+  }
+
+  drawBullets(bullets: readonly DrawnBullet[]): void {
+    this.#bullets.clear();
+    for (const { x, y, angle, flown, weapon } of bullets) {
+      const { radius, trail } = BULLET_LOOKS[weapon];
+      const length = Math.min(trail, flown);
+      this.#bullets
+        .moveTo(x - Math.cos(angle) * length, y - Math.sin(angle) * length)
+        .lineTo(x, y)
+        .stroke({ width: radius * 1.5, color: COLORS.muzzle, alpha: 0.35, cap: "round" })
+        .circle(x, y, radius)
+        .fill(COLORS.bullet);
+    }
+  }
+
+  impact({ x, y, weapon, reason }: Impact, nowMs: number): void {
+    const color = reason === "hit" ? COLORS.danger : reason === "blocked" ? COLORS.shield : COLORS.muzzle;
+    const size = BULLET_LOOKS[weapon].impact;
+    const view = new Graphics().circle(0, 0, size).fill({ color, alpha: 0.35 }).circle(0, 0, size * 0.45).fill(color);
+    view.position.set(x, y);
+    this.#addEffect(view, nowMs, IMPACT_MS);
   }
 
   render(nowMs: number): void {
@@ -174,20 +216,24 @@ export class Renderer {
 class PlayerView extends Container {
   readonly color: number;
   readonly #body = new Container();
+  readonly #barrel = new Graphics();
   readonly #disc = new Graphics();
   readonly #shield = new Graphics();
   readonly #hp = new Graphics();
   readonly #label: Text;
   #shownHp = -1;
   #hitAt = -Infinity;
+  #kickedAt = -Infinity;
+  aim = 0;
 
-  constructor(color: number, name: string, isSelf: boolean) {
+  constructor(color: number, name: string, isSelf: boolean, readonly weapon: WeaponId) {
     super();
     this.color = color;
-    if (isSelf) this.#body.addChild(new Graphics().moveTo(PLAYER_RADIUS, 0).lineTo(LASER_RANGE, 0).stroke({ width: 1, color, alpha: 0.18 }));
-    this.#disc.roundRect(8, -5, PLAYER_RADIUS + 6, 10, 3).fill(0xd6def5);
+    if (isSelf) this.#body.addChild(new Graphics().moveTo(PLAYER_RADIUS, 0).lineTo(gunOf({ weapon })?.range ?? LASER_RANGE, 0).stroke({ width: 1, color, alpha: 0.18 }));
+    const { length, width } = WEAPON_LOOKS[weapon];
+    this.#barrel.roundRect(8, -width / 2, length, width, 3).fill(0xd6def5);
     this.#disc.circle(0, 0, PLAYER_RADIUS).fill(0xffffff).circle(0, 0, PLAYER_RADIUS - 1).stroke({ width: 2, color: 0x000000, alpha: 0.35 });
-    this.#body.addChild(this.#disc);
+    this.#body.addChild(this.#barrel, this.#disc);
     this.#shield
       .circle(0, 0, PLAYER_RADIUS + 9)
       .fill({ color: COLORS.shield, alpha: 0.18 })
@@ -198,9 +244,15 @@ class PlayerView extends Container {
     this.addChild(this.#body, this.#shield, this.#hp, this.#label);
   }
 
+  kick(nowMs: number): void {
+    this.#kickedAt = nowMs;
+  }
+
   update({ x, y, aim, hp, alive, shielded }: DrawnPlayer, nowMs: number): void {
     this.position.set(x, y);
+    this.aim = aim;
     this.#body.rotation = aim;
+    this.#barrel.x = -WEAPON_LOOKS[this.weapon].kick * Math.max(0, 1 - (nowMs - this.#kickedAt) / KICK_MS);
     // Below the player, or above them where the arena ends.
     this.#label.y = y > ARENA_HEIGHT - LABEL_SPACE ? -PLAYER_RADIUS - 40 : PLAYER_RADIUS + 8;
     if (this.#shownHp !== hp) {

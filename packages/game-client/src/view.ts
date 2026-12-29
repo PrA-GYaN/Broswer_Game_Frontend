@@ -2,8 +2,8 @@
  * What the page shows around the canvas: connection, HUD, results and the debug
  * numbers. Everything about the match comes from the server's state (F4-T03).
  */
-import { DASH_COOLDOWN_TICKS, FIRE_INTERVAL_TICKS, MAX_HP, SHIELD_COOLDOWN_TICKS, TICK_RATE, isOutsideZone, isShielded, type PlayerState } from "@pragyan0000/arena-game-core";
-import type { ArenaStateSnapshot, MatchPhase, MatchSummary } from "@pragyan0000/arena-protocol";
+import { DASH_COOLDOWN_TICKS, MAX_HP, SHIELD_COOLDOWN_TICKS, TICK_RATE, fireIntervalOf, gunOf, isOutsideZone, isShielded, type PlayerState } from "@pragyan0000/arena-game-core";
+import type { ArenaStateSnapshot, MatchPhase, MatchSummary, Weapon } from "@pragyan0000/arena-protocol";
 import { colorOf, COLORS } from "./render/colors.js";
 import type { Refusal } from "./access/refusal.js";
 
@@ -25,15 +25,27 @@ export interface AbilityView {
   readonly secondsLeft: number;
 }
 
+export interface AmmoView {
+  /** Shots left in the magazine. 0 while reloading. */
+  readonly left: number;
+  readonly magazine: number;
+  /** From 0 to 1 while reloading, otherwise undefined. */
+  readonly reload: number | undefined;
+}
+
 export interface SelfView {
   readonly hp: number;
   readonly maxHp: number;
   readonly alive: boolean;
   readonly shielded: boolean;
   readonly outsideZone: boolean;
+  readonly weapon: Weapon;
+  /** Undefined for the laser, which needs none. */
+  readonly ammo: AmmoView | undefined;
   readonly fire: AbilityView;
   readonly dash: AbilityView;
-  readonly shield: AbilityView;
+  /** Undefined for a player with a gun, who has none. */
+  readonly shield: AbilityView | undefined;
 }
 
 export interface ScoreRow {
@@ -49,6 +61,8 @@ export interface ScoreRow {
   readonly eliminations: number;
   readonly score: number;
   readonly damageDealt: number;
+  /** Undefined for someone who has left, until the summary of the match arrives. */
+  readonly weapon: Weapon | undefined;
   /** 1 is the best, and equal players share one. 0 until the match has ended. */
   readonly placement: number;
 }
@@ -115,19 +129,19 @@ export function viewMatch(state: ArenaStateSnapshot, tick: number, selfId: strin
     botsEnabled: state.botsEnabled,
     roomCode: state.roomCode,
     self: self && {
+      ...armed(self, predictedTick),
       hp: self.hp,
       maxHp: MAX_HP,
       alive: self.alive,
       shielded: isShielded(self, predictedTick),
       outsideZone: phase === "playing" && self.alive && isOutsideZone(zone, self),
-      fire: ability(self.fireReadyAt, predictedTick, FIRE_INTERVAL_TICKS),
       dash: ability(self.dashReadyAt, predictedTick, DASH_COOLDOWN_TICKS),
-      shield: ability(self.shieldReadyAt, predictedTick, SHIELD_COOLDOWN_TICKS),
     },
     zoneShrinksIn: phase === "playing" && zone.shrinksAt > 0 ? secondsUntil(zone.shrinksAt, tick) : undefined,
     scores: results(state, summary)
-      .map(({ id, name, bot, eliminations, score, damageDealt, placement }) => ({
+      .map(({ id, name, bot, eliminations, score, damageDealt, placement, weapon }) => ({
         id,
+        weapon: weapon ?? state.players[id]?.weapon,
         name: id === selfId ? "You" : name,
         bot,
         color: `#${(id === selfId ? COLORS.self : colorOf(id)).toString(16).padStart(6, "0")}`,
@@ -142,9 +156,28 @@ export function viewMatch(state: ArenaStateSnapshot, tick: number, selfId: strin
   };
 }
 
-function results(state: ArenaStateSnapshot, summary: MatchSummary | undefined): ReadonlyArray<{ readonly id: string } & ArenaStateSnapshot["scores"][string]> {
+function results(state: ArenaStateSnapshot, summary: MatchSummary | undefined): ReadonlyArray<{ readonly id: string; readonly weapon?: Weapon } & ArenaStateSnapshot["scores"][string]> {
   if (state.phase === "ended" && summary?.matchId === state.matchId) return summary.participants;
   return Object.entries(state.scores).map(([id, score]) => ({ id, ...score }));
+}
+
+/** What depends on the player's weapon. */
+function armed(self: PlayerState, tick: number): Pick<SelfView, "weapon" | "ammo" | "fire" | "shield"> {
+  const { weapon, ammo, reloadUntil } = self;
+  const gun = gunOf(self);
+  const fire = ability(self.fireReadyAt, tick, fireIntervalOf(weapon));
+  if (!gun) return { weapon, ammo: undefined, fire, shield: ability(self.shieldReadyAt, tick, SHIELD_COOLDOWN_TICKS) };
+  const reloading = tick < reloadUntil;
+  return {
+    weapon,
+    ammo: {
+      left: reloading ? 0 : reloadUntil > 0 ? gun.magazine : ammo,
+      magazine: gun.magazine,
+      reload: reloading ? 1 - (reloadUntil - tick) / gun.reloadTicks : undefined,
+    },
+    fire,
+    shield: undefined,
+  };
 }
 
 function ability(readyAt: number, tick: number, cooldownTicks: number): AbilityView {

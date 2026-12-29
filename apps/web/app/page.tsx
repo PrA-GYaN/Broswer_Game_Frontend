@@ -21,7 +21,9 @@ export default function HomePage() {
         <dt>Space</dt>
         <dd>Dash</dd>
         <dt>Shift</dt>
-        <dd>Shield</dd>
+        <dd>Shield (laser only)</dd>
+        <dt>R</dt>
+        <dd>Reload (guns)</dd>
       </dl>
       <TopPlayers />
     </main>

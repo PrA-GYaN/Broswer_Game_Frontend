@@ -52,6 +52,22 @@ Every input carries `viewTick`, the tick at which the others were on screen, rou
 
 The laser of the player's own shot appears in the frame its input is applied. HP changes only when a state says so. The server doesn't announce other players' shots; the client recognises them by a jump in `fireReadyAt` and draws them when the interpolated time gets there.
 
+That is the laser. Guns fire bullets, which take time to arrive.
+
+## Bullets (`BulletTracks`)
+
+The server sends one message when a bullet starts and one when it ends, and no positions in between. The client works those out with `bulletDistance` from `game-core`, the same speed, drag and range the server uses.
+
+**Other players' bullets** fly at the tick the other players are drawn at, so each leaves the gun on screen. The server gives a new bullet a head start of up to 3 ticks for its shooter's delay; on screen the bullet starts at the gun and catches up within about 100 ms.
+
+**The player's own bullets** appear in the frame their input is applied, before the server knows of them:
+
+- The start message has no `seq`. The server handles inputs in order and one shot per tick at most, so a start belongs to the oldest shot without one. The bullet then moves over to the server's path, which has the real spread, without a jump. The bullets of a shotgun each take the nearest path.
+- A start is always sent before the state that confirms its input. If a state confirms the input and there was no start, the server refused the shot: the bullet disappears.
+- A bullet that reaches somebody on screen is hidden for one round trip plus 100 ms, until the server has had time to say whether it hit. If it didn't, it flies on. An impact is only drawn when the server has sent it, and HP only changes with a state.
+
+Ammo, reloading and recoil are part of `game-core`'s player state, so they are predicted and reconciled like cooldowns. After a reconnection the client forgets its bullets, and the server sends those in flight again.
+
 ## Reconnection (`ArenaConnection`)
 
 When the connection drops, or no state has arrived for 5 s, the client tries again every 0.25 to 1.5 s for 20 s, as long as the server holds the slot. No input is sent meanwhile. Back online, it drops its pending inputs, clock and snapshots and starts again from the next state. The slot is held for the connection, so no new game token is needed. Closing or leaving the page gives up the slot at once.
@@ -71,8 +87,10 @@ Messages are **never dropped or reordered**, because a lost patch would corrupt 
 Two of its numbers are estimates, since the server doesn't send them:
 
 - **Server tick time** is the time between patches divided by the ticks between them. It shows a server that can't keep up, but not how busy a healthy one is.
-- **Rewind of the last shot** applies the server's formula to the client's own RTT.
+- **Rewind of the last shot** applies the server's formula to the client's own RTT. Laser only: bullets are never rewound, they get a head start instead.
 
 ## Measured
 
 `__tests__/smoothness.test.ts` checks every frame of a player walking for 2 minutes at 60 Hz. With 150 ms RTT and 30 ms jitter, over 99 % of frames move within 20 % of an even step, with no underruns. With 2 % stalls players hesitate during the stalls: a stall adds 150 ms, and the buffer holds 120.
+
+`__tests__/weapons.test.ts` fires every gun for 40 s at `?rtt=150&jitter=30&stall=2`, against a server that runs `game-core`'s own bullets. Over 97 % of the bullet steps between two frames are even.
