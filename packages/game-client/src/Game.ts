@@ -8,10 +8,12 @@
  *   3. draws everyone else where they were INTERP_DELAY ago, from the server's states.
  */
 import { TICK_MS, isShielded, type PlayerState } from "@pragyan0000/arena-game-core";
-import { Action, type ArenaStateSnapshot, type InputMsg } from "@pragyan0000/arena-protocol";
+import { Action, type ArenaStateSnapshot, type InputMsg, type MatchSummary } from "@pragyan0000/arena-protocol";
+import type { JoinAccess } from "./access/PlayerAccess.js";
+import { refusalOfJoin } from "./access/refusal.js";
 import { parseSettings, type ClientSettings } from "./config.js";
 import { Controls, type HeldControls } from "./input/Controls.js";
-import { ArenaConnection, OutdatedClientError, type LeaveReason } from "./net/ArenaConnection.js";
+import { ArenaConnection, type JoinTarget, type LeaveReason } from "./net/ArenaConnection.js";
 import { CorrectionSmoother } from "./netcode/CorrectionSmoother.js";
 import { Ewma } from "./netcode/Ewma.js";
 import { FixedTicker } from "./netcode/FixedTicker.js";
@@ -40,6 +42,9 @@ export interface GameOptions {
   readonly host: HTMLElement;
   /** ws:// or wss:// address of the game server. */
   readonly serverUrl: string;
+  /** Gets the game tokens to join with. */
+  readonly access: JoinAccess;
+  readonly target: JoinTarget;
   /** The page's query string, for the settings in config.ts. */
   readonly search?: string;
 }
@@ -62,6 +67,7 @@ export class Game {
   #controls: Controls | undefined;
   #predictor: Predictor | undefined;
   #state: ArenaStateSnapshot | undefined;
+  #summary: MatchSummary | undefined;
   #status: GameStatus = { kind: "connecting" };
   #reconnectDeadlineMs = 0;
   #stateAtMs = -Infinity;
@@ -85,7 +91,7 @@ export class Game {
   constructor(options: GameOptions) {
     this.#options = options;
     this.settings = parseSettings(options.search ?? "");
-    this.#connection = new ArenaConnection(options.serverUrl, this.settings.latency, {
+    this.#connection = new ArenaConnection(options.serverUrl, options.access, this.settings.latency, {
       sent: () => this.#sent.add(performance.now()),
       received: () => this.#received.add(performance.now()),
       joined: (sessionId) => {
@@ -93,6 +99,7 @@ export class Game {
         this.#setStatus({ kind: "connected" });
       },
       state: (snapshot) => this.#onState(snapshot),
+      summary: (summary) => (this.#summary = summary),
       rtt: (ms) => this.#rtt.add(ms),
       dropped: (deadlineMs) => {
         this.#reconnectDeadlineMs = deadlineMs;
@@ -136,17 +143,24 @@ export class Game {
 
   async #start(): Promise<void> {
     try {
-      const renderer = await Renderer.create(this.#options.host);
-      if (this.#stop.signal.aborted) return renderer.destroy();
-      this.#renderer = renderer;
-      this.#controls = new Controls(renderer.canvas);
-      this.#frame = requestAnimationFrame(this.#onFrame);
-      await this.#connection.join();
+      // Together: the graphics can take a second or more, and the match doesn't wait for them.
+      await Promise.all([this.#startDrawing(), this.#connection.join(this.#options.target)]);
     } catch (error) {
       if (this.#stop.signal.aborted) return;
-      console.warn("Could not join the arena:", error);
-      this.#setStatus({ kind: error instanceof OutdatedClientError ? "outdated" : "failed" });
+      this.#connection.dispose();
+      const refusal = refusalOfJoin(error);
+      // Only the reason: the error itself may have the address of the connection in it, with the token.
+      console.warn("Could not join the arena:", refusal.reason);
+      this.#setStatus({ kind: "refused", refusal });
     }
+  }
+
+  async #startDrawing(): Promise<void> {
+    const renderer = await Renderer.create(this.#options.host);
+    if (this.#stop.signal.aborted) return renderer.destroy();
+    this.#renderer = renderer;
+    this.#controls = new Controls(renderer.canvas);
+    this.#frame = requestAnimationFrame(this.#onFrame);
   }
 
   #onState(snapshot: ArenaStateSnapshot): void {
@@ -255,7 +269,7 @@ export class Game {
         this.#aim = Math.atan2(target.y - y, target.x - x);
       }
       const aim = own.alive ? this.#aim : own.aim;
-      players[selfId] = { x, y, aim, hp: own.hp, alive: own.alive, shielded: isShielded(own, predictor.tick), dashing: own.dashTicksLeft > 0 };
+      players[selfId] = { name: "You", x, y, aim, hp: own.hp, alive: own.alive, shielded: isShielded(own, predictor.tick), dashing: own.dashTicksLeft > 0 };
     }
 
     renderer.drawZone(state.zone);
@@ -267,7 +281,7 @@ export class Game {
       if (others.tick - tick <= STALE_SHOT_TICKS) this.#drawShot(players, shooterId, aim, now);
       return false;
     });
-    this.#positions = Object.entries(players).map(([id, { x, y }]) => ({ id, isSelf: id === selfId, x, y }));
+    this.#positions = Object.entries(players).map(([id, { name, x, y }]) => ({ id, name, isSelf: id === selfId, x, y }));
   }
 
   #drawShot(players: Readonly<Record<string, DrawnPlayer>>, shooterId: string, aim: number, now: number): void {
@@ -302,7 +316,7 @@ export class Game {
       status: this.#status,
       match:
         this.#state && this.#predictor && !over
-          ? viewMatch(this.#state, this.#clock.latestTickAt(now), this.#predictor.selfId, this.#predictor.self, this.#predictor.tick)
+          ? viewMatch(this.#state, this.#clock.latestTickAt(now), this.#predictor.selfId, this.#predictor.self, this.#predictor.tick, this.#summary)
           : this.#view.match, // as it was when the room closed
       debug: {
         rttMs: this.#rtt.value,

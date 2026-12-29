@@ -7,4 +7,5 @@
  */
 export { DEFAULT_INTERP_DELAY_MS, parseSettings, type ClientSettings, type LatencySettings } from "./config.js";
 export { Game, type GameOptions } from "./Game.js";
+export type { JoinTarget } from "./net/ArenaConnection.js";
 export type { AbilityView, DebugView, GameStatus, GameView, MatchView, ScoreRow, SelfView } from "./view.js";

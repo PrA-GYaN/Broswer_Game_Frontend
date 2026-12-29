@@ -22,7 +22,7 @@ function watch(latency: LatencySettings) {
   const clock = new ServerClock();
   const buffer = new SnapshotBuffer();
   const { id: _id, ...still } = createPlayer("p", 0, 0);
-  const at = (tick: number): PlayerStateSnapshot => ({ ...still, x: tick * 10, vx: 10, lastProcessedSeq: 0 });
+  const at = (tick: number): PlayerStateSnapshot => ({ ...still, name: "Nova", bot: false, x: tick * 10, vx: 10, lastProcessedSeq: 0 });
   const line = new DelayLine<number>(
     latency,
     (serverTick) => {

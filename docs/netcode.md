@@ -54,7 +54,7 @@ The laser of the player's own shot appears in the frame its input is applied. HP
 
 ## Reconnection (`ArenaConnection`)
 
-When the connection drops, or no state has arrived for 5 s, the client tries again every 0.25 to 1.5 s for 20 s, as long as the server holds the slot. No input is sent meanwhile. Back online, it drops its pending inputs, clock and snapshots and starts again from the next state. Closing or leaving the page gives up the slot at once.
+When the connection drops, or no state has arrived for 5 s, the client tries again every 0.25 to 1.5 s for 20 s, as long as the server holds the slot. No input is sent meanwhile. Back online, it drops its pending inputs, clock and snapshots and starts again from the next state. The slot is held for the connection, so no new game token is needed. Closing or leaving the page gives up the slot at once.
 
 ## Latency simulator (`DelayLine`, `tapTransport`)
 

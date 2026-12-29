@@ -1,4 +1,5 @@
 import type { AbilityView, MatchView, ScoreRow, SelfView } from "@arena/game-client";
+import { RoomInvite } from "./RoomInvite";
 import styles from "./play.module.css";
 
 const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
@@ -10,6 +11,7 @@ export function Hud({ match }: { match: MatchView }) {
     <div className={styles.hud}>
       <div className={styles.top}>
         <PhaseBanner match={match} />
+        {match.roomCode && (phase === "waiting" || phase === "countdown") && <RoomInvite code={match.roomCode} />}
         {zoneShrinksIn !== undefined && <p className={styles.zone}>Zone shrinks in {zoneShrinksIn} s</p>}
         {self?.outsideZone && (
           <p className={styles.warning} role="alert">
@@ -28,13 +30,15 @@ export function Hud({ match }: { match: MatchView }) {
   );
 }
 
-function PhaseBanner({ match: { phase, secondsLeft, players } }: { match: MatchView }) {
+function PhaseBanner({ match: { phase, secondsLeft, humans, needsPlayer, botsEnabled } }: { match: MatchView }) {
   switch (phase) {
     case "waiting":
       return (
         <>
-          <p className={styles.phase}>Waiting for players</p>
-          <p className={styles.zone}>{players < 2 ? "You’re the only one here. A match needs 2 players." : `${players} players. Starting soon${secondsLeft > 0 ? `, in ${secondsLeft} s at most` : ""}.`}</p>
+          <p className={styles.phase}>{needsPlayer ? "Waiting for a player" : "Waiting for players"}</p>
+          <p className={styles.zone}>
+            {needsPlayer ? "The match starts once a second player has joined." : `${humans === 1 ? "Only you" : `${humans} players`} so far. ${botsEnabled ? "Bots fill the arena" : "The countdown starts"} in ${secondsLeft} s.`}
+          </p>
         </>
       );
     case "filling":
@@ -91,6 +95,7 @@ export function ScoreTable({ rows, final = false }: { rows: readonly ScoreRow[];
           {final && <th scope="col">Place</th>}
           <th scope="col">Player</th>
           <th scope="col">Kills</th>
+          {final && <th scope="col">Damage</th>}
           <th scope="col">Score</th>
         </tr>
       </thead>
@@ -102,6 +107,7 @@ export function ScoreTable({ rows, final = false }: { rows: readonly ScoreRow[];
               {row.name}
             </th>
             <td>{row.eliminations}</td>
+            {final && <td>{row.damageDealt}</td>}
             <td>{row.score}</td>
           </tr>
         ))}

@@ -239,3 +239,128 @@
   margin: 0;
   font-variant-numeric: tabular-nums;
 }
+
+.lobby {
+  display: grid;
+  place-items: center;
+  min-height: 100dvh;
+  padding: 1.5rem;
+}
+
+.lobbyPanel {
+  display: grid;
+  gap: 1.5rem;
+  width: 100%;
+  max-width: 26rem;
+  padding: 1.75rem 2rem;
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+  background: var(--panel);
+}
+
+.lobbyPanel h1,
+.lobbyPanel h2,
+.lobbyPanel p {
+  margin: 0;
+}
+
+.lobbyPanel h1 {
+  font-size: 1.6rem;
+  line-height: 1.2;
+}
+
+.lobbyPanel h2 {
+  font-size: 1.1rem;
+}
+
+.section {
+  display: grid;
+  gap: 0.6rem;
+}
+
+.section + .section {
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--line);
+}
+
+.field {
+  width: 100%;
+  min-width: 0;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+}
+
+.field[aria-invalid="true"] {
+  border-color: var(--danger);
+}
+
+.note {
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.row {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.row > button {
+  flex-shrink: 0;
+}
+
+.secondary {
+  padding: 0.6rem 1rem;
+  border: 1px solid var(--self);
+  border-radius: 0.5rem;
+  background: none;
+  color: var(--self);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.quiet {
+  border: 0;
+  background: none;
+  color: var(--self);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.lobbyPanel button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.problem {
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--danger);
+  border-radius: 0.5rem;
+}
+
+.invite {
+  display: grid;
+  gap: 0.5rem;
+  width: min(28rem, 90vw);
+  margin-top: 0.75rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  background: var(--panel);
+  pointer-events: auto;
+}
+
+.invite strong {
+  letter-spacing: 0.15em;
+}

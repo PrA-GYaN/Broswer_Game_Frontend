@@ -25,9 +25,9 @@ export function DebugOverlay({ debug }: { debug: DebugView }) {
           <dd data-testid={`debug-${id}`}>{value}</dd>
         </div>
       ))}
-      {debug.positions.map(({ id, isSelf, x, y }) => (
+      {debug.positions.map(({ id, name, isSelf, x, y }) => (
         <div key={id}>
-          <dt>{isSelf ? "You" : id.slice(0, 4)}</dt>
+          <dt>{name}</dt>
           <dd data-testid={isSelf ? "position-self" : "position-other"}>{`${x.toFixed(1)}, ${y.toFixed(1)}`}</dd>
         </div>
       ))}

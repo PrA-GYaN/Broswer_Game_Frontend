@@ -2,24 +2,30 @@ import { ColyseusSDK, type Room } from "@colyseus/sdk";
 import {
   ARENA_ROOM,
   INPUT_MESSAGE,
-  MATCH_STARTED_CODE,
+  MATCH_SUMMARY_MESSAGE,
   PING_MESSAGE,
   PONG_MESSAGE,
-  PROTOCOL_MISMATCH_CODE,
+  PRIVATE_ARENA_ROOM,
   RECONNECTION_WINDOW_S,
   arenaJoinOptions,
   arenaStateSchema,
+  matchSummarySchema,
+  privateHostOptions,
+  privateJoinOptions,
   type ArenaStateSnapshot,
   type InputMsg,
+  type MatchSummary,
   type PingMsg,
 } from "@pragyan0000/arena-protocol";
+import type { JoinAccess } from "../access/PlayerAccess.js";
+import { RefusedError, refusalOfJoin } from "../access/refusal.js";
 import type { LatencySettings } from "../config.js";
 import { tapTransport, type TappableConnection, type TransportCounters } from "./tapTransport.js";
 
 /** Close codes of the game server. The SDK has them, but doesn't export them. */
 const CLOSE = { CONSENTED: 4000, SERVER_SHUTDOWN: 4001, WITH_ERROR: 4002, FAILED_TO_RECONNECT: 4003, MAY_TRY_RECONNECT: 4010 } as const;
 
-/** Joins tried when a room starts its match just before we get in. */
+/** Joins tried when a public room starts its match just before we get in. */
 const JOIN_ATTEMPTS = 3;
 const PING_INTERVAL_MS = 1000;
 /** The server sends 20 states a second, so this long without any means the connection is dead. */
@@ -27,12 +33,22 @@ const SILENCE_MS = 5000;
 /** A reconnection attempt that takes longer than this is given up for a new one. */
 const ATTEMPT_TIMEOUT_MS = 4000;
 
+/** Which room to join. */
+export type JoinTarget =
+  | { readonly kind: "public" }
+  /** A new private room. Its code is then in the state. */
+  | { readonly kind: "host"; readonly bots: boolean }
+  /** The private room with this code. */
+  | { readonly kind: "code"; readonly code: string };
+
 /** Why the player is no longer in the room. */
 export type LeaveReason = "left" | "slot-lost" | "kicked" | "server-restart" | "disconnected";
 
 export interface ConnectionEvents extends TransportCounters {
   joined(sessionId: string): void;
   state(snapshot: ArenaStateSnapshot): void;
+  /** The final result, once, when the match ends. */
+  summary(summary: MatchSummary): void;
   rtt(ms: number): void;
   /** The connection dropped. The server holds the slot until `deadlineMs` (performance.now()). */
   dropped(deadlineMs: number): void;
@@ -40,14 +56,10 @@ export interface ConnectionEvents extends TransportCounters {
   left(reason: LeaveReason): void;
 }
 
-/** The server speaks another version of the protocol: only a page refresh helps (F1-T06). */
-export class OutdatedClientError extends Error {
-  override readonly name = "OutdatedClientError";
-}
-
 /** The arena room as the game sees it: joining, pings, reconnection and leaving (F1-T05, F2-T04, F4-T07). */
 export class ArenaConnection {
-  readonly #sdk: ColyseusSDK;
+  readonly #sdk: Pick<ColyseusSDK, "auth" | "joinOrCreate" | "create" | "joinById">;
+  readonly #access: JoinAccess;
   readonly #latency: LatencySettings;
   readonly #events: ConnectionEvents;
   #room: Room | undefined;
@@ -55,12 +67,15 @@ export class ArenaConnection {
   #lastStateAt = 0;
   #reconnecting = false;
   #slotLost = false;
+  /** A ping is on its way. The SDK times a pong from the latest ping, so a second one would make the RTT look short. */
+  #pinging = false;
   #pingTimer: ReturnType<typeof setInterval> | undefined;
   #deadlineTimer: ReturnType<typeof setTimeout> | undefined;
   #attemptTimer: ReturnType<typeof setTimeout> | undefined;
 
-  constructor(serverUrl: string, latency: LatencySettings, events: ConnectionEvents) {
-    this.#sdk = new ColyseusSDK(serverUrl);
+  constructor(sdk: string | Pick<ColyseusSDK, "auth" | "joinOrCreate" | "create" | "joinById">, access: JoinAccess, latency: LatencySettings, events: ConnectionEvents) {
+    this.#sdk = typeof sdk === "string" ? new ColyseusSDK(sdk) : sdk;
+    this.#access = access;
     this.#latency = latency;
     this.#events = events;
   }
@@ -70,8 +85,9 @@ export class ArenaConnection {
     return this.#room !== undefined && !this.#reconnecting && this.#room.connection.isOpen;
   }
 
-  async join(): Promise<void> {
-    const room = await this.#joinRoom();
+  /** Rejects with a RefusedError when the server doesn't let the player in, or can't be reached. */
+  async join(target: JoinTarget): Promise<void> {
+    const room = await this.#joinRoom(target);
     // Before the first state arrives, so that every message after the handshake is counted and delayed.
     tapTransport(room.connection as unknown as TappableConnection, this.#latency, this.#events);
     if (this.#disposed) {
@@ -89,6 +105,12 @@ export class ArenaConnection {
     room.onStateChange((state: { toJSON(): unknown }) => {
       this.#lastStateAt = performance.now();
       this.#events.state(arenaStateSchema.parse(state.toJSON()));
+    });
+    room.onMessage(MATCH_SUMMARY_MESSAGE, (message: unknown) => {
+      const summary = matchSummarySchema.safeParse(message);
+      // The scores in the state say nearly the same, so the results can do without it.
+      if (summary.success) this.#events.summary(summary.data);
+      else console.warn("The match summary can't be read:", summary.error.message);
     });
     room.onDrop(() => this.#onDrop());
     room.onReconnect(() => this.#onReconnect());
@@ -109,15 +131,31 @@ export class ArenaConnection {
     void this.#room?.leave().catch(() => undefined);
   }
 
-  async #joinRoom(): Promise<Room> {
-    for (let attempt = 1; ; attempt++) {
+  async #joinRoom(target: JoinTarget): Promise<Room> {
+    let renewed = false;
+    for (let attempt = 1; ; ) {
+      // Every join needs a valid token. Coming back to a held slot doesn't, and doesn't come through here.
+      this.#sdk.auth.token = await (renewed ? this.#access.renewGameToken() : this.#access.gameToken());
       try {
-        return await this.#sdk.joinOrCreate(ARENA_ROOM, arenaJoinOptions());
+        return await this.#enter(target);
       } catch (error) {
-        const { code, message } = error as { code?: unknown; message?: string };
-        if (code === PROTOCOL_MISMATCH_CODE) throw new OutdatedClientError(message);
-        if (code !== MATCH_STARTED_CODE || attempt === JOIN_ATTEMPTS || this.#disposed) throw error;
+        const refusal = refusalOfJoin(error);
+        if (refusal.reason === "unauthorized" && !renewed && !this.#disposed) renewed = true;
+        // Another public room will do. A private room's match is the only one it has.
+        else if (refusal.reason === "room_started" && target.kind === "public" && attempt < JOIN_ATTEMPTS && !this.#disposed) attempt++;
+        else throw new RefusedError(refusal);
       }
+    }
+  }
+
+  async #enter(target: JoinTarget): Promise<Room> {
+    switch (target.kind) {
+      case "public":
+        return this.#sdk.joinOrCreate(ARENA_ROOM, arenaJoinOptions());
+      case "host":
+        return this.#sdk.create(PRIVATE_ARENA_ROOM, privateHostOptions(target.bots));
+      case "code":
+        return this.#sdk.joinById(await this.#access.findRoom(target.code), privateJoinOptions(target.code));
     }
   }
 
@@ -125,7 +163,13 @@ export class ArenaConnection {
     if (this.#reconnecting) return;
     // A network that vanished without closing the socket: close it, which starts the reconnection.
     if (performance.now() - this.#lastStateAt > SILENCE_MS) this.#room?.connection.close(CLOSE.MAY_TRY_RECONNECT);
-    else this.#room?.ping((ms) => this.#events.rtt(ms));
+    else if (this.isOpen && !this.#pinging) {
+      this.#pinging = true;
+      this.#room?.ping((ms) => {
+        this.#pinging = false;
+        this.#events.rtt(ms);
+      });
+    }
   }
 
   /** Also called after every failed attempt to reconnect. */
@@ -147,6 +191,7 @@ export class ArenaConnection {
     clearTimeout(this.#attemptTimer);
     clearTimeout(this.#deadlineTimer);
     this.#reconnecting = false;
+    this.#pinging = false; // its pong was lost with the old connection
     this.#lastStateAt = performance.now();
     if (!this.#disposed) this.#events.reconnected();
   }
