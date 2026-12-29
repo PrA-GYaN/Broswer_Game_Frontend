@@ -55,6 +55,8 @@ export interface ScoreRow {
 
 export interface MatchView {
   readonly phase: MatchPhase;
+  /** For the link to its summary. Empty until the match starts. */
+  readonly matchId: string;
   /** Until the phase ends, rounded up. */
   readonly secondsLeft: number;
   /** Without the bots. */
@@ -106,6 +108,7 @@ export function viewMatch(state: ArenaStateSnapshot, tick: number, selfId: strin
   const { zone, phase } = state;
   return {
     phase,
+    matchId: state.matchId,
     secondsLeft: secondsUntil(state.phaseEndsAt, tick),
     humans: Object.values(state.players).filter(({ bot }) => !bot).length,
     needsPlayer: phase === "waiting" && state.phaseEndsAt === 0,

@@ -1,6 +1,7 @@
 /** Why the server doesn't let the player in, from its HTTP API and from its rooms (F5-T08). */
 import {
   ACCESS_UNAVAILABLE_CODE,
+  ALREADY_IN_ROOM_CODE,
   BANNED_CODE,
   GAME_TOKEN_REJECTED_CODE,
   MATCH_STARTED_CODE,
@@ -15,6 +16,8 @@ export type RefusalReason =
   | ApiErrorCode
   /** This page is older than the server: only a refresh helps. */
   | "outdated"
+  /** This player is in the room already, in another tab. The API has no name for it. */
+  | "already_in_room"
   /** No answer at all. */
   | "unreachable";
 
@@ -44,6 +47,7 @@ const REASON_OF_CODE: Readonly<Record<number, RefusalReason>> = {
   [BANNED_CODE]: "banned",
   [ROOM_CODE_REJECTED_CODE]: "code_unknown",
   [MATCH_STARTED_CODE]: "room_started",
+  [ALREADY_IN_ROOM_CODE]: "already_in_room",
   [PROTOCOL_MISMATCH_CODE]: "outdated",
   [TOO_MANY_REQUESTS]: "rate_limited",
   [ACCESS_UNAVAILABLE_CODE]: "unavailable",

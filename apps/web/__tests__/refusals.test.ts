@@ -18,6 +18,7 @@ describe("refusalText", () => {
     ["room_full", "lobby"],
     ["room_started", "lobby"],
     ["room_closed", "lobby"],
+    ["already_in_room", "retry"],
   ] as const)("offers what can help after %s: %s", (reason, remedy) => {
     expect(refusalText({ reason }).remedy).toBe(remedy);
   });

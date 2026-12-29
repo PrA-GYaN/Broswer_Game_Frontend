@@ -1,8 +1,9 @@
 import type { Metadata } from "next";
-import { ComingSoon } from "../../../components/ComingSoon";
+import { Profile } from "./Profile";
 
 export const metadata: Metadata = { title: "Player profile" };
 
-export default function ProfilePage() {
-  return <ComingSoon title="Player profile">Profiles aren’t available yet. They open together with player accounts.</ComingSoon>;
+export default async function ProfilePage({ params }: { params: Promise<{ username: string }> }) {
+  const { username } = await params;
+  return <Profile key={username} username={username} />;
 }

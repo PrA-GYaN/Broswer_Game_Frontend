@@ -11,6 +11,7 @@
  * Tokens stay in here: never log them, and never put them in a URL.
  */
 import { displayNameSchema, gameTokenResponseSchema, roomLookupResponseSchema } from "@pragyan0000/arena-protocol";
+import { accepted, jsonOf, request } from "./http.js";
 import { RefusedError, refusalOfResponse } from "./refusal.js";
 
 const STORAGE_KEY = "arena.player";
@@ -26,10 +27,12 @@ export interface Player {
   readonly account: boolean;
   /** Whether they have confirmed their name. Until then it is one the server made up. */
   readonly named: boolean;
+  /** Names an account in the address of its profile. Guests have none. */
+  readonly username?: string;
 }
 
 /** `session` is a guest's bearer token. An account has none: its cookie is out of our reach. */
-type Stored = { readonly session?: string; readonly name: string; readonly named: boolean };
+type Stored = { readonly session?: string; readonly name: string; readonly named: boolean; readonly username?: string };
 
 /** The part of localStorage that is used. */
 export type PlayerStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
@@ -61,10 +64,10 @@ export class PlayerAccess {
   /** The sign-in under way, so that the pages and a join share one guest. */
   #signingIn: Promise<Stored> | undefined;
 
-  constructor({ gameServer, storage, fetch: request = (...args) => globalThis.fetch(...args), now = Date.now }: PlayerAccessOptions) {
+  constructor({ gameServer, storage, fetch: send = (...args) => globalThis.fetch(...args), now = Date.now }: PlayerAccessOptions) {
     this.#gameServer = gameServer;
     this.#storage = storage;
-    this.#fetch = request;
+    this.#fetch = send;
     this.#now = now;
     this.#stored = this.#load();
   }
@@ -101,7 +104,7 @@ export class PlayerAccess {
   /** A game token that is valid for at least another 30 s. */
   async gameToken(): Promise<string> {
     if (this.#token && this.#token.expiresAtMs - this.#now() > TOKEN_MARGIN_MS) return this.#token.value;
-    const { token, expiresAt } = gameTokenResponseSchema.parse(await this.#accepted(await this.#authorised("/api/game-token")));
+    const { token, expiresAt } = gameTokenResponseSchema.parse(await accepted(await this.#authorised("/api/game-token")));
     this.#token = { value: token, expiresAtMs: Date.parse(expiresAt) };
     return token;
   }
@@ -118,31 +121,34 @@ export class PlayerAccess {
       headers: { authorization: `Bearer ${await this.gameToken()}` },
       credentials: "omit",
     });
-    return roomLookupResponseSchema.parse(await this.#accepted(response)).roomId;
+    return roomLookupResponseSchema.parse(await accepted(response)).roomId;
   }
 
-  /** The address to send the player to, to sign in. They come back to `returnTo`, or to `failedTo`. */
+  /**
+   * The address to send the player to, to sign in. They come back to `returnTo`, or to `failedTo`.
+   * A guest is named with their session token, so that their matches and rating move to the account (F6-T05).
+   */
   async signInUrl(provider: SignInProvider, returnTo: string, failedTo: string): Promise<string> {
-    const response = await this.#viaWebsite("/api/auth/sign-in/social", { provider, callbackURL: returnTo, errorCallbackURL: failedTo });
-    const { url } = (await this.#accepted(response)) as { url?: unknown };
+    const response = await this.#viaWebsite("/api/auth/sign-in/social", { provider, callbackURL: returnTo, errorCallbackURL: failedTo }, this.#stored?.session);
+    const { url } = (await accepted(response)) as { url?: unknown };
     if (typeof url !== "string" || !/^https?:\/\//.test(url)) throw new RefusedError({ reason: "unavailable" });
     return url;
   }
 
   /** Back from signing in: the player is now the account whose cookie the browser has. */
   async completeSignIn(): Promise<Player> {
-    const body = await this.#accepted(await this.#request("/api/auth/get-session", { credentials: "same-origin" }));
-    const name = (body as { user?: { name?: unknown } } | null)?.user?.name;
+    const body = await accepted(await this.#request("/api/auth/get-session", { credentials: "same-origin" }));
+    const { name, username } = (body as { user?: { name?: unknown; username?: unknown } } | null)?.user ?? {};
     if (typeof name !== "string") throw new RefusedError({ reason: "unauthorized" });
     this.#token = undefined;
-    const stored = { name, named: true };
+    const stored = { name, named: true, ...(typeof username === "string" && { username }) };
     this.#store(stored);
     return playerOf(stored);
   }
 
   /** Ends an account's session here. The next player() is a new guest. */
   async signOut(): Promise<void> {
-    await this.#accepted(await this.#viaWebsite("/api/auth/sign-out", {}));
+    await accepted(await this.#viaWebsite("/api/auth/sign-out", {}));
     this.#forget();
   }
 
@@ -152,8 +158,16 @@ export class PlayerAccess {
     const response = await this.#send(session, path, body);
     if (response.status !== 401) return response;
     // Unless another request has already replaced it.
-    if (this.#stored === session) this.#forget();
+    if (this.#stored === session) this.#replaceEnded(session);
     return this.#send(await this.#session(), path, body);
+  }
+
+  /** Signing in ends the guest's session in every tab. Another tab then has the account in the storage already. */
+  #replaceEnded(ended: Stored): void {
+    const current = this.#load();
+    if (!current || current.session === ended.session) return this.#forget();
+    this.#stored = current;
+    this.#token = undefined;
   }
 
   #send({ session }: Stored, path: string, body?: object): Promise<Response> {
@@ -166,10 +180,11 @@ export class PlayerAccess {
     });
   }
 
-  #viaWebsite(path: string, body?: object): Promise<Response> {
+  #viaWebsite(path: string, body?: object, session?: string): Promise<Response> {
     return this.#request(path, {
       method: "POST",
-      ...(body && { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
+      headers: { ...(session !== undefined && { authorization: `Bearer ${session}` }), ...(body && { "content-type": "application/json" }) },
+      ...(body && { body: JSON.stringify(body) }),
       credentials: "same-origin",
     });
   }
@@ -187,7 +202,7 @@ export class PlayerAccess {
       body: "{}",
       credentials: "omit",
     });
-    const body = (await this.#accepted(response)) as { user?: { name?: unknown } } | undefined;
+    const body = (await accepted(response)) as { user?: { name?: unknown } } | undefined;
     const session = response.headers.get("set-auth-token");
     const name = body?.user?.name;
     if (!session || typeof name !== "string") throw new RefusedError({ reason: "unavailable" });
@@ -196,26 +211,15 @@ export class PlayerAccess {
     return stored;
   }
 
-  async #request(url: string, init: RequestInit): Promise<Response> {
-    try {
-      return await this.#fetch(url, { ...init, cache: "no-store" });
-    } catch {
-      throw new RefusedError({ reason: "unreachable" });
-    }
-  }
-
-  /** The body of a successful response. */
-  async #accepted(response: Response): Promise<unknown> {
-    const body = await jsonOf(response);
-    if (!response.ok) throw new RefusedError(refusalOfResponse(response.status, body));
-    return body;
+  #request(url: string, init: RequestInit): Promise<Response> {
+    return request(this.#fetch, url, init);
   }
 
   #load(): Stored | undefined {
     try {
-      const { session, name, named } = JSON.parse(this.#storage.getItem(STORAGE_KEY) ?? "null") as Partial<Stored>;
+      const { session, name, named, username } = JSON.parse(this.#storage.getItem(STORAGE_KEY) ?? "null") as Partial<Stored>;
       if (typeof name !== "string" || (session !== undefined && typeof session !== "string")) return undefined;
-      return { ...(session !== undefined && { session }), name, named: named === true };
+      return { ...(session !== undefined && { session }), name, named: named === true, ...(typeof username === "string" && { username }) };
     } catch {
       return undefined; // nothing stored, not ours, or no access to the storage
     }
@@ -241,10 +245,6 @@ export class PlayerAccess {
   }
 }
 
-function playerOf({ session, name, named }: Stored): Player {
-  return { name, account: session === undefined, named };
-}
-
-async function jsonOf(response: Response): Promise<unknown> {
-  return response.json().catch(() => undefined) as Promise<unknown>;
+function playerOf({ session, name, named, username }: Stored): Player {
+  return { name, account: session === undefined, named, ...(username !== undefined && { username }) };
 }

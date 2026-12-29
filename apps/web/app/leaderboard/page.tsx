@@ -1,8 +1,14 @@
 import type { Metadata } from "next";
-import { ComingSoon } from "../../components/ComingSoon";
+import { Leaderboard } from "./Leaderboard";
 
 export const metadata: Metadata = { title: "Leaderboard" };
 
-export default function LeaderboardPage() {
-  return <ComingSoon title="Leaderboard">Matches aren’t ranked yet. The leaderboard opens once player accounts do.</ComingSoon>;
+interface Props {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}
+
+/** `?period=weekly&page=2`. Anything else is the first page of the global one. */
+export default async function LeaderboardPage({ searchParams }: Props) {
+  const { period, page } = await searchParams;
+  return <Leaderboard period={period === "weekly" ? "weekly" : "global"} page={typeof page === "string" && /^[1-9]\d{0,5}$/.test(page) ? Number(page) : 1} />;
 }

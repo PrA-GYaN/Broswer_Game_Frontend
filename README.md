@@ -4,7 +4,7 @@ The browser side of Project Arena, a real-time multiplayer arena game: the Next.
 
 The game server, shared game rules and message formats live in the backend repository, [Broswer_Game_Backend](https://github.com/PrA-GYaN/Broswer_Game_Backend).
 
-**Status:** Sprint F5 (backend Sprint 5): a visitor is a guest with a name of their choice, plays complete matches with other players and labelled bots, and can invite friends to a private room. Sign-in with Google and GitHub is built, but hidden until the providers are set up.
+**Status:** Sprint F6 (backend Sprint 6): leaderboards, player profiles with their match history, and match summaries. A visitor is a guest with a name of their choice, plays complete matches with other players and labelled bots, and can invite friends to a private room. Guests who sign in with Google or GitHub keep their matches and rating. Sign-in is built, but hidden until the providers are set up.
 
 ## Local development
 
@@ -38,7 +38,19 @@ How it all works is in [docs/netcode.md](docs/netcode.md).
 - A visitor becomes a guest when they open the site. Their session token is in the browser's storage (`arena.player`), and guests call the game server directly.
 - Every join needs a game token, which lasts 5 minutes and is kept in memory only. It is renewed 30 s before it expires, after a change of name, and once if the server refuses it. Coming back after a lost connection needs none.
 - An account signed in with Google or GitHub has a cookie on the website's own domain instead, so its requests go through the website, which forwards `/api/*` to the game server (`next.config.ts`). To show the buttons, set up the providers on the game server, then set `NEXT_PUBLIC_SIGN_IN_PROVIDERS=google,github`.
+- A guest who signs in is named to the server with their session token, so their matches, rating and bans move to the account. The guest is gone afterwards, also in other tabs, which then go on as the account.
 - Tokens don't belong in logs, URLs or error reports. The one exception is the Colyseus SDK, which puts the game token in the address of its WebSocket; `redactTokens` takes it out of Sentry events.
+
+## Pages
+
+| Page | What it shows |
+|---|---|
+| `/` | How many people are playing (without bots) and the top 10 |
+| `/leaderboard?period=weekly&page=2` | By rating of all time (`global`), or by this week's points. Accounts only |
+| `/u/<username>` | An account's rating, stats and matches |
+| `/match/<id>` | One finished match. The results of a match link to it |
+
+Browsers ask the game server for this data themselves (`packages/game-client/src/access/ReadApi.ts`): it limits requests per address, and all visitors would share the website's.
 
 ## Commands
 
@@ -47,7 +59,7 @@ How it all works is in [docs/netcode.md](docs/netcode.md).
 | `pnpm lint` / `pnpm type-check` | ESLint and `tsc` across every package |
 | `pnpm test` | Unit tests |
 | `pnpm build` | Build everything |
-| `pnpm e2e` | Playwright tests of the website on :3000 (`E2E_START_SERVERS=1` starts a built one itself). `E2E_GAME_SERVER=1` adds real matches and needs a game server with `RATE_LIMIT_SIGN_IN_PER_MIN` and `RATE_LIMIT_JOIN_PER_MIN` raised to 1000, since every page is a new guest; `E2E_GPU=1` draws them with your graphics card |
+| `pnpm e2e` | Playwright tests of the website on :3000 (`E2E_START_SERVERS=1` starts a built one itself). `E2E_GAME_SERVER=1` adds real matches and needs a game server with `RATE_LIMIT_SIGN_IN_PER_MIN` and `RATE_LIMIT_JOIN_PER_MIN` raised to 1000, since every page is a new guest; `E2E_FAKE_GITHUB=1` adds signing in, and needs a website built with `NEXT_PUBLIC_SIGN_IN_PROVIDERS=github` and a game server that runs with the backend's `apps/game-server/e2e/fake-github.mjs`, as in CI; `E2E_GPU=1` draws them with your graphics card |
 | `pnpm audit` | Audit production dependencies |
 
 ## Repository layout

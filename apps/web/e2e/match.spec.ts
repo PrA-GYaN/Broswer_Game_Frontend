@@ -266,7 +266,7 @@ test("a lone guest is in a match with labelled bots within 15 s, and sees them i
   test.setTimeout(260_000);
   await page.goto("/");
   const start = performance.now();
-  await page.getByRole("link", { name: "Play" }).click();
+  await page.getByRole("link", { name: "Play", exact: true }).click();
   await page.getByRole("button", { name: "Play now" }).click();
   await inPhase(page, "playing", 15_000);
   const seconds = (performance.now() - start) / 1000;
@@ -320,6 +320,77 @@ test("the host can fill a private room with bots", async ({ browser }) => {
   await inPhase(a, "playing");
   await expect(a.getByRole("rowheader", { name: /^\[BOT\] / })).toHaveCount(5);
   await leave(a);
+});
+
+/**
+ * GitHub's own page, where the player would agree. It sends them back with a code, which
+ * the game server's stand-in for GitHub (e2e/fake-github.mjs in the backend) takes for their login.
+ */
+async function gitHubKnows(page: Page, login: string): Promise<void> {
+  await page.context().route("https://github.com/**", (route) => {
+    const asked = new URL(route.request().url()).searchParams;
+    const back = new URL(asked.get("redirect_uri")!);
+    back.search = String(new URLSearchParams({ code: login, state: asked.get("state")! }));
+    return route.fulfill({ contentType: "text/html", body: `<script>location.replace(${JSON.stringify(back.href)})</script>` });
+  });
+}
+
+test("a guest who signs in keeps their match and rating, also after a refresh and a new login (F6 AC1)", async ({ browser }) => {
+  test.skip(process.env.E2E_FAKE_GITHUB !== "1", "needs a game server with a stand-in for GitHub");
+  const [a, b] = await startMatch(browser);
+  await leave(b);
+  await expect(a.getByRole("heading", { name: "You won!" })).toBeVisible();
+
+  // Nobody is an account yet.
+  await a.getByRole("link", { name: "Match summary" }).click();
+  await expect(async () => {
+    if (await a.getByRole("button", { name: "Look again" }).isVisible()) await a.getByRole("button", { name: "Look again" }).click();
+    await expect(a.getByRole("rowheader")).toHaveText(["Guest", "Guest"], { timeout: 1000 });
+  }).toPass({ timeout: 15_000 });
+  const summary = new URL(a.url()).pathname;
+
+  const login = `e2e-${Date.now().toString(36).slice(-8)}`;
+  await gitHubKnows(a, login);
+  await a.getByRole("link", { name: "Leaderboard" }).click();
+  await expect(a.getByText("Sign in to appear on the leaderboard.")).toBeVisible();
+  await a.getByRole("button", { name: "Sign in with GitHub" }).click();
+  await expect(a.getByRole("link", { name: "Your profile" })).toBeVisible();
+  await expect(a).toHaveURL(/\/leaderboard$/);
+  await expect(a.getByText("Sign in to appear on the leaderboard.")).toHaveCount(0);
+
+  const profile = async (page: Page) => {
+    await page.getByRole("link", { name: "Your profile" }).click();
+    await expect(page.getByRole("heading", { name: login })).toBeVisible();
+    await expect(page.getByRole("rowheader").getByRole("link")).toHaveCount(1);
+    await expect(page.getByRole("rowheader").getByRole("link")).toHaveAttribute("href", summary);
+    return page.locator(".facts").innerText();
+  };
+  const facts = await profile(a);
+  expect(facts).toMatch(/Rating\s+\d+\.\d/);
+  expect(facts).toMatch(/Wins\s+1/);
+  await a.reload();
+  await expect(a.locator(".facts")).toBeVisible();
+  expect(await a.locator(".facts").innerText()).toBe(facts);
+
+  // The leaderboards have them, by name.
+  for (const period of ["global", "weekly"]) {
+    await a.goto(`/leaderboard?period=${period}`);
+    await expect(a.getByRole("rowheader", { name: `${login} (you)` })).toBeVisible();
+  }
+
+  // Somewhere else, as a new guest, the same login leads to the same player.
+  const c = await (await browser.newContext()).newPage();
+  await gitHubKnows(c, login);
+  await c.goto("/play");
+  await c.getByRole("button", { name: "Sign in with GitHub" }).click();
+  await expect(c.getByLabel("Your name")).toHaveValue(login);
+  expect(await profile(c)).toBe(facts);
+
+  // And an account can play.
+  await c.goto("/play");
+  await host(c);
+  await leave(c);
+  await a.context().close();
 });
 
 test("the website forwards /api to the game server, except what it has itself (F5-T06)", async ({ request }) => {

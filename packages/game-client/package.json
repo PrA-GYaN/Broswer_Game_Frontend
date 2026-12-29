@@ -30,8 +30,8 @@
   "dependencies": {
     "@colyseus/schema": "5.0.53",
     "@colyseus/sdk": "0.18.10",
-    "@pragyan0000/arena-game-core": "0.6.0",
-    "@pragyan0000/arena-protocol": "0.6.0",
+    "@pragyan0000/arena-game-core": "0.7.0",
+    "@pragyan0000/arena-protocol": "0.7.0",
     "pixi.js": "8.24.0"
   },
   "devDependencies": {
