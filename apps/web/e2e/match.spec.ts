@@ -417,7 +417,7 @@ test("a guest who signs in keeps their match and rating, also after a refresh an
     return page.locator(".facts").innerText();
   };
   const facts = await profile(a);
-  expect(facts).toMatch(/Rating\s+\d+\.\d/);
+  expect(facts).toMatch(/Rating, Classic\s+\d+\.\d/);
   expect(facts).toMatch(/Wins\s+1/);
   await a.reload();
   await expect(a.locator(".facts")).toBeVisible();
@@ -425,7 +425,7 @@ test("a guest who signs in keeps their match and rating, also after a refresh an
 
   // The leaderboards have them, by name.
   for (const period of ["global", "weekly"]) {
-    await a.goto(`/leaderboard?period=${period}`);
+    await a.goto(`/leaderboard?mode=ffa&period=${period}`);
     await expect(a.getByRole("rowheader", { name: `${login} (you)` })).toBeVisible();
   }
 
