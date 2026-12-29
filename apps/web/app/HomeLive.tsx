@@ -5,6 +5,7 @@ import { LeaderboardTable } from "../components/LeaderboardTable";
 import { LoadProblem, Loading } from "../components/LoadStatus";
 import { SiteNav } from "../components/SiteNav";
 import { formatNumber } from "../lib/format";
+import { MODES, modeName } from "../lib/modes";
 import { readApi } from "../lib/read-api";
 import { usePlayer } from "../lib/sign-in";
 import { useLoad } from "../lib/useLoad";
@@ -12,14 +13,14 @@ import { useLoad } from "../lib/useLoad";
 /** The server's own number is up to 10 s old. */
 const REFRESH_MS = 30_000;
 
-/** The top 10, and the links (F6-T01). */
+/** The top 10 of the mode offered first, and the links (F6-T01). */
 export function TopPlayers() {
   const { player } = usePlayer();
-  const { result, retry } = useLoad("top", () => readApi.leaderboard({ period: "global", limit: 10 }));
+  const { result, retry } = useLoad("top", () => readApi.leaderboard({ mode: MODES[0]!, period: "global", limit: 10 }));
   return (
     <>
       <section aria-labelledby="top">
-        <h2 id="top">Top 10</h2>
+        <h2 id="top">Top 10 in {modeName(MODES[0]!)}</h2>
         {result.status === "loading" && <Loading />}
         {result.status === "failed" && <LoadProblem refusal={result.refusal} onRetry={retry} />}
         {result.status === "loaded" && (result.data.entries.length > 0 ? <LeaderboardTable board={result.data} own={player?.username} /> : <p className="muted">Nobody is ranked yet.</p>)}

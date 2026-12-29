@@ -20,6 +20,7 @@ const TEXTS: Partial<Record<RefusalReason, RefusalText>> = {
   code_expired: { title: "This link has expired", text: "A room code works for 2 hours. Ask for a new one.", remedy: "lobby" },
   room_full: { title: "This room is full", text: "It already has 8 players.", remedy: "lobby" },
   room_started: { title: "The match has started", text: "Nobody can join this room any more. Ask for a new link after the match.", remedy: "lobby" },
+  no_webgl: { title: "Can’t draw in 3D", text: "This browser has no WebGL 2, or it is switched off. You can still play Classic.", remedy: "lobby" },
   already_in_room: { title: "You’re already playing", text: "You are in this match in another tab. Go back to it, or close it and try again.", remedy: "retry" },
   room_closed: { title: "This room is closed", text: "Its match is over, or nobody can join any more. Ask for a new link.", remedy: "lobby" },
 };

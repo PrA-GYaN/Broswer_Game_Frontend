@@ -5,6 +5,7 @@ import Link from "next/link";
 import { LoadProblem, Loading } from "../../../components/LoadStatus";
 import { SiteNav } from "../../../components/SiteNav";
 import { formatDate, formatDuration, formatRating, formatRatingChange } from "../../../lib/format";
+import { modeName } from "../../../lib/modes";
 import { readApi } from "../../../lib/read-api";
 import { WEAPON_TEXTS } from "../../../lib/weapons";
 import { useLoad } from "../../../lib/useLoad";
@@ -39,11 +40,11 @@ export function MatchSummary({ id }: { id: string }) {
   );
 }
 
-function Result({ match: { endReason, endedAt, durationMs, participants } }: { match: MatchDetail }) {
+function Result({ match: { mode, endReason, endedAt, durationMs, participants } }: { match: MatchDetail }) {
   return (
     <>
       <p className="lead">
-        {formatDate(endedAt)} · {formatDuration(durationMs)} · {ENDINGS[endReason]}
+        {modeName(mode)} · {formatDate(endedAt)} · {formatDuration(durationMs)} · {ENDINGS[endReason]}
       </p>
       <div className="scroll">
         <table className="data">

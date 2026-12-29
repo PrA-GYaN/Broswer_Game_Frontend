@@ -48,7 +48,7 @@ class FakeServer {
       if (!name) return signedOut();
       return Response.json({ token: `token-${++this.#tokens}-${name}`, expiresAt: new Date(this.now + 5 * 60_000).toISOString() });
     }
-    if (path === "/api/rooms/ABC234") return bearer?.startsWith("token-") ? Response.json({ roomId: "room-1" }) : signedOut();
+    if (path === "/api/rooms/ABC234") return bearer?.startsWith("token-") ? Response.json({ roomId: "room-1", mode: "fps" }) : signedOut();
     if (path === "/api/auth/sign-in/social") {
       this.upgrading = bearer;
       return Response.json({ url: "https://accounts.example/authorize", redirect: true });
@@ -197,7 +197,7 @@ describe("display name", () => {
 
 describe("private room lookup", () => {
   it("sends the game token, not the session", async () => {
-    expect(await setup().access.findRoom("ABC234")).toBe("room-1");
+    expect(await setup().access.findRoom("ABC234")).toEqual({ roomId: "room-1", mode: "fps" });
   });
   it.each(["code_unknown", "code_expired", "room_full", "room_started", "room_closed", "code_invalid"])("reports %s", async (error) => {
     const { server, access } = setup();

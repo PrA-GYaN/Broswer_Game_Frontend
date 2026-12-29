@@ -1,24 +1,34 @@
-import type { ArenaStateSnapshot, PlayerStateSnapshot } from "@pragyan0000/arena-protocol";
+import type { PlayerStateSnapshot } from "@pragyan0000/arena-protocol";
 
 /** Snapshots kept: 2 s at 20 per second, twice the longest interpolation delay. */
 const MAX_SNAPSHOTS = 40;
 /** Without newer data a player goes on in a straight line for this long, and then stops (SRS §7.5). */
 export const MAX_EXTRAPOLATION_TICKS = 1;
 
-export interface InterpolatedPlayers {
+export interface InterpolatedPlayers<Player = PlayerStateSnapshot> {
   /** The server tick that is drawn. It falls behind the one asked for when the buffer runs out. */
   readonly tick: number;
-  readonly players: Readonly<Record<string, PlayerStateSnapshot>>;
+  readonly players: Readonly<Record<string, Player>>;
 }
 
-/** The last states received, for drawing the other players a moment in the past (F3-T01 to F3-T03). */
-export class SnapshotBuffer {
-  #snapshots: Array<Pick<ArenaStateSnapshot, "serverTick" | "players">> = [];
+export interface Snapshot<Player> {
+  readonly serverTick: number;
+  readonly players: Readonly<Record<string, Player>>;
+}
+
+/** The last states received, for drawing the other players a moment in the past (F3-T01 to F3-T03). How a player moves depends on the mode. */
+export abstract class InterpolationBuffer<Player> {
+  #snapshots: Array<Snapshot<Player>> = [];
   #running = true;
   /** Times the buffer ran out while drawing. One long gap counts once. */
   underruns = 0;
 
-  push(snapshot: Pick<ArenaStateSnapshot, "serverTick" | "players">): void {
+  /** `t` of the way from one snapshot to the next. HP and the like are still `a`'s: they have not changed yet. */
+  protected abstract between(a: Player, b: Player, t: number): Player;
+  /** So many ticks on in a straight line. */
+  protected abstract onward(player: Player, ticks: number): Player;
+
+  push(snapshot: Snapshot<Player>): void {
     const newest = this.#snapshots.at(-1);
     if (newest && snapshot.serverTick <= newest.serverTick) return;
     this.#snapshots.push(snapshot);
@@ -32,7 +42,7 @@ export class SnapshotBuffer {
   }
 
   /** Everyone at `tick`, between the two snapshots around it. */
-  sample(tick: number): InterpolatedPlayers {
+  sample(tick: number): InterpolatedPlayers<Player> {
     const newest = this.#snapshots.at(-1);
     if (!newest) return { tick: 0, players: {} };
 
@@ -40,7 +50,7 @@ export class SnapshotBuffer {
       if (this.#running) this.underruns++;
       this.#running = false;
       const ahead = Math.min(tick - newest.serverTick, MAX_EXTRAPOLATION_TICKS);
-      return { tick: newest.serverTick + ahead, players: mapPlayers(newest.players, (p) => ({ ...p, x: p.x + p.vx * ahead, y: p.y + p.vy * ahead })) };
+      return { tick: newest.serverTick + ahead, players: mapPlayers(newest.players, (p) => this.onward(p, ahead)) };
     }
     this.#running = true;
 
@@ -51,10 +61,9 @@ export class SnapshotBuffer {
     const t = (tick - from.serverTick) / (to.serverTick - from.serverTick);
     return {
       tick,
-      // HP, shield and the rest are the older snapshot's: they have not changed yet at this tick.
       players: mapPlayers(from.players, (a, id) => {
         const b = to.players[id];
-        return b ? { ...a, x: lerp(a.x, b.x, t), y: lerp(a.y, b.y, t), aim: lerpAngle(a.aim, b.aim, t) } : a;
+        return b ? this.between(a, b, t) : a;
       }),
     };
   }
@@ -65,10 +74,17 @@ export class SnapshotBuffer {
   }
 }
 
-function mapPlayers(
-  players: Readonly<Record<string, PlayerStateSnapshot>>,
-  map: (player: PlayerStateSnapshot, id: string) => PlayerStateSnapshot,
-): Record<string, PlayerStateSnapshot> {
+/** Classic's players. */
+export class SnapshotBuffer extends InterpolationBuffer<PlayerStateSnapshot> {
+  protected override between(a: PlayerStateSnapshot, b: PlayerStateSnapshot, t: number): PlayerStateSnapshot {
+    return { ...a, x: lerp(a.x, b.x, t), y: lerp(a.y, b.y, t), aim: lerpAngle(a.aim, b.aim, t) };
+  }
+  protected override onward(p: PlayerStateSnapshot, ticks: number): PlayerStateSnapshot {
+    return { ...p, x: p.x + p.vx * ticks, y: p.y + p.vy * ticks };
+  }
+}
+
+function mapPlayers<Player>(players: Readonly<Record<string, Player>>, map: (player: Player, id: string) => Player): Record<string, Player> {
   return Object.fromEntries(Object.entries(players).map(([id, player]) => [id, map(player, id)]));
 }
 

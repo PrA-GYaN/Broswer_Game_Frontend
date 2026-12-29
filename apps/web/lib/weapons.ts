@@ -1,5 +1,5 @@
 /** The weapons as the player reads about them, and the one they have picked (F7-T01). */
-import { DEFAULT_WEAPON, weaponSchema, type Weapon } from "@arena/game-client/access";
+import { DEFAULT_GUN, DEFAULT_WEAPON, FPS_MODE, WEAPONS, gunSchema, weaponSchema, type GameMode, type Weapon } from "@arena/game-client/access";
 
 export const WEAPON_TEXTS: Readonly<Record<Weapon, { readonly name: string; readonly strength: string; readonly weakness: string }>> = {
   laser: { name: "Laser", strength: "Hits instantly, and you have a shield", weakness: "Short range" },
@@ -22,7 +22,13 @@ export function rememberedWeapon(): Weapon | undefined {
     return picked;
   }
 }
-export const chosenWeapon = (): Weapon => rememberedWeapon() ?? DEFAULT_WEAPON;
+/** There is no laser in 3D. */
+export const weaponsOf = (mode: GameMode): readonly Weapon[] => (mode === FPS_MODE ? gunSchema.options : WEAPONS);
+/** The last choice if the mode has it, and otherwise the mode's first weapon. */
+export function chosenWeapon(mode: GameMode): Weapon {
+  const remembered = rememberedWeapon();
+  return remembered && weaponsOf(mode).includes(remembered) ? remembered : mode === FPS_MODE ? DEFAULT_GUN : DEFAULT_WEAPON;
+}
 
 export function rememberWeapon(weapon: Weapon): void {
   picked = weapon;

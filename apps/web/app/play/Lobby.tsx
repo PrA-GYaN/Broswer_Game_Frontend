@@ -1,25 +1,31 @@
 import type { JoinTarget } from "@arena/game-client";
-import { DISPLAY_NAME_MAX, DISPLAY_NAME_MIN, NameRefusedError, refusalOfJoin, roomCodeSchema, type Refusal, type SignInProvider } from "@arena/game-client/access";
-import { useRef, useState } from "react";
+import { DISPLAY_NAME_MAX, DISPLAY_NAME_MIN, NameRefusedError, refusalOfJoin, roomCodeSchema, type GameMode, type Refusal, type SignInProvider } from "@arena/game-client/access";
+import { useEffect, useRef, useState } from "react";
 import { CAN_SIGN_IN, SignInButtons } from "../../components/SignInButtons";
 import { SiteNav } from "../../components/SiteNav";
+import { chosenMode, modeName, rememberMode } from "../../lib/modes";
 import { access } from "../../lib/player-access";
 import { startSignIn, usePlayer } from "../../lib/sign-in";
-import { chosenWeapon, rememberWeapon } from "../../lib/weapons";
+import { chosenWeapon, rememberWeapon, weaponsOf } from "../../lib/weapons";
+import { ModePicker } from "./ModePicker";
+import type { Choice } from "./PlayScreen";
 import { WeaponPicker } from "./WeaponPicker";
 import { refusalText } from "./refusals";
 import { WAKING_UP, useSlow } from "../../lib/useSlow";
 import styles from "./play.module.css";
 
 /** Before a match: the player's name, and which room to play in (F5-T04, F5-T06, F5-T07). */
-export function Lobby({ invitation, onJoin }: { invitation: string; onJoin: (target: JoinTarget) => void }) {
+export function Lobby({ invitation, onJoin }: { invitation: string; onJoin: (choice: Choice) => void }) {
   const { player, setPlayer, signInFailed } = usePlayer(() => access.known);
   /** What the player has typed. Undefined or empty: they keep the name they have. */
   const [typedName, setTypedName] = useState<string>();
   const [nameProblem, setNameProblem] = useState<string>();
   /** Undefined: nothing has been tried since the player came here. */
   const [refusal, setRefusal] = useState<Refusal | "none">();
-  const [weapon, setWeapon] = useState(chosenWeapon);
+  const [mode, setMode] = useState(chosenMode);
+  /** Of the private room they are invited to, once the server has said so. */
+  const [invitedMode, setInvitedMode] = useState<GameMode>();
+  const [weapon, setWeapon] = useState(() => chosenWeapon(mode));
   const [bots, setBots] = useState(false);
   const [code, setCode] = useState(invitation);
   const [codeProblem, setCodeProblem] = useState(() => (invitation && !roomCodeSchema.safeParse(invitation).success ? CODE_HINT : undefined));
@@ -27,6 +33,31 @@ export function Lobby({ invitation, onJoin }: { invitation: string; onJoin: (tar
   const slow = useSlow(busy);
   const nameField = useRef<HTMLInputElement>(null);
   const invited = roomCodeSchema.safeParse(invitation);
+  const invitedCode = invited.data;
+
+  /** A weapon that the new mode doesn't have is replaced. */
+  const armFor = (next: GameMode) => setWeapon((held) => (weaponsOf(next).includes(held) ? held : chosenWeapon(next)));
+  const pickMode = (next: GameMode) => {
+    setMode(next);
+    armFor(next);
+  };
+
+  // Which weapons there are depends on the room. If it can't be asked now, joining will say why.
+  useEffect(() => {
+    if (!invitedCode) return;
+    let gone = false;
+    access.findRoom(invitedCode).then(
+      (room) => {
+        if (gone) return;
+        setInvitedMode(room.mode);
+        armFor(room.mode);
+      },
+      () => undefined,
+    );
+    return () => {
+      gone = true;
+    };
+  }, [invitedCode]);
 
   /** Runs something that asks the server, and shows what goes wrong. */
   async function attempt(action: () => Promise<void>) {
@@ -49,7 +80,9 @@ export function Lobby({ invitation, onJoin }: { invitation: string; onJoin: (tar
     attempt(async () => {
       await access.setName(typedName || (await access.player()).name);
       rememberWeapon(weapon);
-      onJoin(target);
+      if (target.kind !== "code") rememberMode(mode);
+      if (target.kind !== "code") onJoin({ target, mode });
+      else onJoin(invitedMode && target.code === invitedCode ? { target, mode: invitedMode } : { target });
     });
 
   const joinByCode = () => {
@@ -101,7 +134,8 @@ export function Lobby({ invitation, onJoin }: { invitation: string; onJoin: (tar
           <p id="name-note" className={nameProblem ? styles.warning : styles.note} role={nameProblem ? "alert" : undefined}>
             {nameProblem ?? `${DISPLAY_NAME_MIN} to ${DISPLAY_NAME_MAX} letters, digits, spaces, _ or -`}
           </p>
-          <WeaponPicker value={weapon} onPick={setWeapon} />
+          {invitedCode ? invitedMode && <p className={styles.note}>This room plays {modeName(invitedMode)}.</p> : <ModePicker value={mode} onPick={pickMode} />}
+          <WeaponPicker mode={invitedCode ? (invitedMode ?? mode) : mode} value={weapon} onPick={setWeapon} />
           <button className="button" disabled={busy}>
             {invited.success ? `Join room ${invited.data}` : "Play now"}
           </button>

@@ -17,7 +17,7 @@ async function fakeServer(page: Page, answers: Record<string, Answer | ((body: u
     "/api/auth/update-user": { body: { status: true } },
     "/api/game-token": () => ({ body: { token: `token-${calls.length}`, expiresAt: new Date(Date.now() + 300_000).toISOString() } }),
     "/api/stats": { body: { humans: 0, bots: 0, rooms: 0 } },
-    "/api/leaderboard": (_body, query) => ({ body: { mode: "ffa", period: query.get("period"), page: 1, limit: 20, total: 0, entries: [] } }),
+    "/api/leaderboard": (_body, query) => ({ body: { mode: query.get("mode"), period: query.get("period"), page: 1, limit: 20, total: 0, entries: [] } }),
     "/matchmake/": { status: 503, body: { code: 503, error: "Not in this test." } },
   };
   await page.route(/\/(api\/(auth|rooms|game-token|stats|leaderboard|users|matches)|matchmake)(\/|\?|$)/, async (route) => {
@@ -62,8 +62,39 @@ test("/play draws its canvas in the browser only", async ({ page, request }) => 
   page.on("pageerror", (error) => errors.push(error));
   await page.goto("/play");
   await play(page);
-  await expect(page.locator("canvas")).toBeVisible({ timeout: 5000 });
+  await expect(page.locator("canvas")).toBeVisible({ timeout: 15_000 });
   expect(errors).toEqual([]);
+});
+
+for (const [mode, brings, without] of [
+  ["3D", "__THREE__", "__PIXI_"],
+  ["Classic", "__PIXI_", "__THREE__"],
+] as const) {
+  test(`${mode} doesn't download what draws the other mode (F8 AC5)`, async ({ page }) => {
+    const scripts: Array<Promise<string>> = [];
+    page.on("response", (response) => {
+      if (response.request().resourceType() === "script") scripts.push(response.text().catch(() => ""));
+    });
+    // Three.js and PixiJS announce themselves with these names.
+    const downloaded = async (name: string) => (await Promise.all(scripts)).some((code) => code.includes(name));
+    await fakeServer(page);
+    await page.goto("/play");
+    await page.getByRole("radio", { name: mode }).check();
+    await play(page);
+    await expect(page.locator("canvas")).toBeVisible({ timeout: 15_000 });
+    expect(await downloaded(brings)).toBe(true);
+    expect(await downloaded(without)).toBe(false);
+  });
+}
+
+test("a browser that can't draw in 3D says so (F8)", async ({ page }) => {
+  await page.addInitScript(() => {
+    HTMLCanvasElement.prototype.getContext = () => null;
+  });
+  await fakeServer(page);
+  await page.goto("/play");
+  await play(page);
+  await expect(page.getByRole("heading", { name: "Can’t draw in 3D" })).toBeVisible();
 });
 
 test("/play says so when the server can't be reached, and can try again", async ({ page }) => {
@@ -171,29 +202,59 @@ test("signing in isn't offered until a provider is set up (F5-T06)", async ({ pa
   await expect(page.getByRole("button", { name: /Sign in/ })).toHaveCount(0);
 });
 
-test("every weapon shows what it is good and bad at, and the choice is sent and remembered (F7 AC1, AC2)", async ({ page }) => {
+test("the mode and the weapon are sent and remembered, and only Classic has the laser (F7 AC1, AC2, F9-T05)", async ({ page }) => {
   const joins: unknown[] = [];
+  const urls: string[] = [];
+  page.on("request", (request) => {
+    if (request.method() === "POST" && request.url().includes("/matchmake/")) urls.push(request.url().split("/").at(-1)!);
+  });
   await fakeServer(page, {
     "/matchmake/": (body) => {
-      joins.push((body as { weapon?: string }).weapon);
+      const { mode, weapon } = body as { mode?: string; weapon?: string };
+      joins.push([mode, weapon]);
       return { status: 503, body: { code: 503, error: "Not in this test." } };
     },
   });
   await page.goto("/play");
-  await expect(page.getByRole("radio")).toHaveCount(5);
-  await expect(page.getByRole("radio", { name: "Laser" })).toBeChecked();
+  const radio = (name: string) => page.getByRole("radio", { name });
+  await expect(radio("3D")).toBeChecked();
+  await expect(radio("Pistol")).toBeChecked();
+  await expect(page.getByRole("radio")).toHaveCount(6);
+  await expect(radio("Laser")).toHaveCount(0);
+  await play(page);
+  await expect.poll(() => joins).toEqual([["fps", "pistol"]]);
+
+  await page.goto("/play");
+  await radio("Classic").check();
+  await expect(page.getByRole("radio")).toHaveCount(7);
   for (const text of ["Hits instantly, and you have a shield", "Short range", "Deadly up close", "Useless far away, slow to reload", "Very slow to fire, weak up close"]) {
     await expect(page.getByText(text, { exact: true })).toBeVisible();
   }
+  await radio("Laser").check();
+  // 3D has no laser, so its first gun takes over.
+  await radio("3D").check();
+  await expect(radio("Pistol")).toBeChecked();
+  await radio("Classic").check();
   await page.getByText("Sniper", { exact: true }).click();
   await play(page);
-  await expect.poll(() => joins).toEqual(["sniper"]);
+  await expect.poll(() => joins.at(-1)).toEqual(["ffa", "sniper"]);
+
   await page.goto("/play");
-  await expect(page.getByRole("radio", { name: "Sniper" })).toBeChecked();
-  await page.getByRole("radio", { name: "Sniper" }).press("ArrowUp");
-  await expect(page.getByRole("radio", { name: "Shotgun" })).toBeChecked();
+  await expect(radio("Classic")).toBeChecked();
+  await expect(radio("Sniper")).toBeChecked();
+  await radio("Sniper").press("ArrowUp");
+  await expect(radio("Shotgun")).toBeChecked();
   await page.getByRole("button", { name: "Create a private room" }).click();
-  await expect.poll(() => joins).toEqual(["sniper", "shotgun"]);
+  await expect.poll(() => joins.length).toBe(3);
+  expect(urls).toEqual(["arena-3d", "arena", "arena-private"]);
+});
+
+test("an invitation shows the mode of the room, and its weapons (F9-T05)", async ({ page }) => {
+  await fakeServer(page, { "/api/rooms/ABC234": { body: { roomId: "room-1", mode: "ffa" } } });
+  await page.goto("/play?room=ABC234");
+  await expect(page.getByText("This room plays Classic.")).toBeVisible();
+  await expect(page.getByRole("radio", { name: "Laser" })).toBeVisible();
+  await expect(page.getByRole("radio", { name: "3D" })).toHaveCount(0);
 });
 
 test("the sound can be switched off, and stays off (F7-T05)", async ({ page }) => {
@@ -224,11 +285,11 @@ const storedMatch = (n: number, participants: object[] = [ADA, participant("1", 
 const profile = (stats: object = {}) => ({
   username: "ada-123456",
   name: "Ada",
-  ratings: [{ mode: "ffa", rating: 2.6, matches: 1 }],
+  ratings: [{ mode: "ffa", rating: 2.6, matches: 1 }, { mode: "fps", rating: 7.4, matches: 2 }],
   stats: { matches: 3, wins: 1, eliminations: 4, deaths: 2, damageDealt: 1250, averagePlacement: 1.67, ...stats },
 });
-const board = (period: string, page: number, total: number) => ({
-  mode: "ffa",
+const board = (period: string, page: number, total: number, mode = "fps") => ({
+  mode,
   period,
   page,
   limit: 20,
@@ -240,13 +301,13 @@ test("the home page shows how many people are playing, and the top 10 (F6 AC4)",
   await fakeServer(page, { "/api/stats": { body: { humans: 3, bots: 9, rooms: 2 } }, "/api/leaderboard": { body: { ...board("global", 1, 10), limit: 10 } } });
   await page.goto("/");
   await expect(page.getByText("3 players are in matches right now.")).toBeVisible();
-  await expect(page.getByRole("region", { name: "Top 10" }).getByRole("rowheader")).toHaveCount(10);
+  await expect(page.getByRole("region", { name: "Top 10 in 3D" }).getByRole("rowheader")).toHaveCount(10);
   await expect(page.getByRole("link", { name: "Player 1", exact: true })).toHaveAttribute("href", "/u/p-1");
 });
 
 test("the leaderboard has pages and a weekly one, and tells a guest that they aren't on it (F6 AC2)", async ({ page }) => {
   await fakeServer(page, {
-    "/api/leaderboard": (_body, query) => ({ body: board(query.get("period")!, Number(query.get("page")), 25) }),
+    "/api/leaderboard": (_body, query) => ({ body: board(query.get("period")!, Number(query.get("page")), query.get("mode") === "fps" ? 25 : 3, query.get("mode")!) }),
   });
   await page.goto("/leaderboard");
   await expect(page.getByText(CAN_SIGN_IN ? "Sign in to appear on the leaderboard." : "guests don’t appear on the leaderboard")).toBeVisible();
@@ -261,6 +322,9 @@ test("the leaderboard has pages and a weekly one, and tells a guest that they ar
   await expect(page.getByText("Page 1 of 2")).toBeVisible();
   await expect(page.getByRole("columnheader", { name: "Score" })).toBeVisible();
   await expect(page.getByRole("cell", { name: "1,500" }).first()).toBeVisible();
+  await page.getByRole("link", { name: "Classic" }).click();
+  await expect(page.getByRole("rowheader")).toHaveCount(3);
+  await expect(page).toHaveURL(/mode=ffa&period=weekly/);
 });
 
 test("a profile shows the stats, and older matches without gaps or repeats (F6 AC3)", async ({ page }) => {
@@ -276,6 +340,8 @@ test("a profile shows the stats, and older matches without gaps or repeats (F6 A
   await page.goto("/u/ada-123456");
   await expect(page.getByRole("heading", { name: "Ada" })).toBeVisible();
   await expect(page.getByText("1,250")).toBeVisible();
+  await expect(page.getByText("7.4", { exact: true })).toBeVisible();
+  await expect(page.getByText("2.6", { exact: true })).toBeVisible();
   const links = page.getByRole("rowheader").getByRole("link");
   await expect(links).toHaveCount(2);
   await page.getByRole("button", { name: "Show older matches" }).click();

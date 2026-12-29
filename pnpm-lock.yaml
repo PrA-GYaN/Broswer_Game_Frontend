@@ -275,14 +275,17 @@ importers:
         specifier: 0.18.10
         version: 0.18.10(typescript@6.0.3)(zod@4.6.7)
       '@pragyan0000/arena-game-core':
-        specifier: 0.8.0
-        version: 0.8.0
+        specifier: 0.9.0
+        version: 0.9.0
       '@pragyan0000/arena-protocol':
-        specifier: 0.8.0
-        version: 0.8.0(@colyseus/schema@5.0.53(typescript@6.0.3))
+        specifier: 0.9.0
+        version: 0.9.0(@colyseus/schema@5.0.53(typescript@6.0.3))
       pixi.js:
         specifier: 8.24.0
         version: 8.24.0
+      three:
+        specifier: 0.188.0
+        version: 0.188.0
     devDependencies:
       '@arena/config':
         specifier: workspace:*
@@ -290,6 +293,9 @@ importers:
       '@types/node':
         specifier: 26.6.12
         version: 26.6.12
+      '@types/three':
+        specifier: 0.188.0
+        version: 0.188.0
       eslint:
         specifier: 10.17.0
         version: 10.17.0
@@ -346,6 +352,9 @@ packages:
   '@colyseus/shared-types@0.18.3':
     resolution: {integrity: sha512-Kye6Lmpd4RXY52Ro8NawurUKMNagkNfAdV79Dx/cdWib1LrNW4e94JOtl9HIxy4QYVdHlkxc2m5ZjcwQXekWng==}
     engines: {node: '>= 22.x'}
+
+  '@dimforge/rapier3d-compat@0.21.0':
+    resolution: {integrity: sha512-tCl1HPGwOhn5aCQbgqWbOH+Nx/5fnr3IPAnzQuR7zIhC/raqi2yxC6LhvZqjdI2El5hQgY5RDAwDrAjAi2FdPA==}
 
   '@emnapi/runtime@1.11.3':
     resolution: {integrity: sha512-Xz4Tpyki7XyrpbUK1jR1AhdAdaXyhhY4lZ3neLodmhpuWfy2PAQN5B46sAiU4liOXGLkHypn/qU+jvfWSCYYLA==}
@@ -886,11 +895,11 @@ packages:
     engines: {node: '>=20'}
     hasBin: true
 
-  '@pragyan0000/arena-game-core@0.8.0':
-    resolution: {integrity: sha512-hvilpUhc0b+Md8TgK4VbfM4qkUElFiNJY0LJee3NHH4IM4JwCRoN94PxlMKJqXqUYnQR+EyxEZAun2zpKLvwpg==}
+  '@pragyan0000/arena-game-core@0.9.0':
+    resolution: {integrity: sha512-A9l0hrZw1tYrH1JXS9TZJF8OlSr1nmHc4hoWkHyyt4hD7irNPStCvw4nvnfI54s0v50TQ5pV3RIoNg2wB8YVRg==}
 
-  '@pragyan0000/arena-protocol@0.8.0':
-    resolution: {integrity: sha512-JBhrVkQPoWzkagv2/a6MhrtNqhy7OcaImmcw+O1ajL0L5NgxXRm424Nix0ntEOQTCwd0E1iC/BHTa/LBjsh/EQ==}
+  '@pragyan0000/arena-protocol@0.9.0':
+    resolution: {integrity: sha512-h5AVgA5l3lamVSVnMwa1KUlipoW3bYtuR5J9U1lq0x6jMO/bJiEMuXARotI1SrotKyOySuiWPGxQ3Np3m+MTMQ==}
     peerDependencies:
       '@colyseus/schema': ^5.0.53
 
@@ -1298,6 +1307,9 @@ packages:
     cpu: [arm64]
     os: [win32]
 
+  '@tweenjs/tween.js@23.1.3':
+    resolution: {integrity: sha512-vJmvvwFxYuGnF2axRtPYocag6Clbb5YS7kLL+SO/TeVFzHqDIWrNKYtcsPMibjDx9O+bu+psAy9NKfWklassUA==}
+
   '@types/chai@5.2.3':
     resolution: {integrity: sha512-Mw558oeA9fFbv65/y4mHtXDs9bPnFMZAL/jxdPFUpOHHIXX91mcgEHbS5Lahr+pwZFR8A7GQleRWeI6cGFC2UA==}
 
@@ -1323,6 +1335,15 @@ packages:
 
   '@types/react@19.3.3':
     resolution: {integrity: sha512-K8uWpJc4teiuOPdiP1umjeA9rGMgVPiXuoL66fcS1QlwBT1WMqY8PORmub9FadopIs+RCW6siYEs7Lpq+vDlog==}
+
+  '@types/stats.js@0.17.4':
+    resolution: {integrity: sha512-jIBvWWShCvlBqBNIZt0KAshWpvSjhkwkEu4ZUcASoAvhmrgAUI2t1dXrjSL4xXVLB4FznPrIsX3nKXFl/Dt4vA==}
+
+  '@types/three@0.188.0':
+    resolution: {integrity: sha512-3X6QHg/isN1e9lCVKr2nrKGTSYQ20j2qRn1YMDOJi1RK2fIpGarD6X6T5+s+o4Tr7Dl6Y4GG6fLKzS70UQTJzw==}
+
+  '@types/webxr@0.5.24':
+    resolution: {integrity: sha512-h8fgEd/DpoS9CBrjEQXR+dIDraopAEfu4wYVNY2tEPwk60stPWhvZMf4Foo5FakuQ7HFZoa8WceaWFervK2Ovg==}
 
   '@typescript-eslint/eslint-plugin@8.75.0':
     resolution: {integrity: sha512-v5P+L8ewNJEfnuJ7wxiSeBGsMc+iExY2nqAk5Yc57VPWBtZTh6PpNvnUlZ+KqqeWGPKjOe6S+aHkZVePCzrA/Q==}
@@ -1559,6 +1580,9 @@ packages:
       picomatch:
         optional: true
 
+  fflate@0.8.4:
+    resolution: {integrity: sha512-31zLjOeUJqsPvFbeH42HtJbWsD1yuoqmx8qkBr34rC7FbWbN8R8wdFydoXLcT2zM+LjOdXZxUQ6e7lcub5vuoQ==}
+
   file-entry-cache@11.1.5:
     resolution: {integrity: sha512-+PFTHITI08JIGhnNpGNI8T8inUpgZfk3GNEqfT9R2zZV2iFXg3CvqzSl/uEhs7TSGujYRELEANyDvS8Fj7+S7Q==}
 
@@ -1734,6 +1758,9 @@ packages:
 
   magic-string@1.4.5:
     resolution: {integrity: sha512-oLLC2+YvQUfAa+vxoufE/yc1icb87M9iXIRqAoR/2EhE/8cb3SF/+Gi0c2By1B+5Vz2e2vQtUvHiu1+63Znh+w==}
+
+  meshoptimizer@1.1.1:
+    resolution: {integrity: sha512-oRFNWJRDA/WTrVj7NWvqa5HqE1t9MYDj2VaWirQCzCCrAd2GHrqR/sQezCxiWATPNlKTcRaPRHPJwIRoPBAp5g==}
 
   minimatch@11.0.13:
     resolution: {integrity: sha512-TWcAlkmh2ownNpGJH476QHAIPg4OOf/tp1RsGS6xsvdc9xmrhRvImOZamqTrcW6z22e/DAuMnGwGPS0loIE88w==}
@@ -1941,6 +1968,9 @@ packages:
         optional: true
       babel-plugin-macros:
         optional: true
+
+  three@0.188.0:
+    resolution: {integrity: sha512-GaivmqgAanchd5Jcw3qV2BY6HwWjkJsYDIuG7MHFNAiVFqrJJjgUtZR+wfCNNIfoWb7pFGcI5nywzfeyvCamYg==}
 
   tiny-lru@11.4.7:
     resolution: {integrity: sha512-w/Te7uMUVeH0CR8vZIjr+XiN41V+30lkDdK+NRIDCUYKKuL9VcmaUEmaPISuwGhLlrTGh5yu18lENtR9axSxYw==}
@@ -2163,6 +2193,8 @@ snapshots:
   '@colyseus/shared-types@0.18.3':
     dependencies:
       '@standard-schema/spec': 1.1.0
+
+  '@dimforge/rapier3d-compat@0.21.0': {}
 
   '@emnapi/runtime@1.11.3':
     dependencies:
@@ -2505,9 +2537,9 @@ snapshots:
     dependencies:
       playwright: 1.66.0
 
-  '@pragyan0000/arena-game-core@0.8.0': {}
+  '@pragyan0000/arena-game-core@0.9.0': {}
 
-  '@pragyan0000/arena-protocol@0.8.0(@colyseus/schema@5.0.53(typescript@6.0.3))':
+  '@pragyan0000/arena-protocol@0.9.0(@colyseus/schema@5.0.53(typescript@6.0.3))':
     dependencies:
       '@colyseus/schema': 5.0.53(typescript@6.0.3)
       zod: 4.6.7
@@ -2814,6 +2846,8 @@ snapshots:
   '@turbo/windows-arm64@2.11.14':
     optional: true
 
+  '@tweenjs/tween.js@23.1.3': {}
+
   '@types/chai@5.2.3':
     dependencies:
       '@types/deep-eql': 4.0.2
@@ -2838,6 +2872,19 @@ snapshots:
   '@types/react@19.3.3':
     dependencies:
       csstype: 3.2.4
+
+  '@types/stats.js@0.17.4': {}
+
+  '@types/three@0.188.0':
+    dependencies:
+      '@dimforge/rapier3d-compat': 0.21.0
+      '@tweenjs/tween.js': 23.1.3
+      '@types/stats.js': 0.17.4
+      '@types/webxr': 0.5.24
+      fflate: 0.8.4
+      meshoptimizer: 1.1.1
+
+  '@types/webxr@0.5.24': {}
 
   '@typescript-eslint/eslint-plugin@8.75.0(@typescript-eslint/parser@8.75.0(eslint@10.17.0)(typescript@6.0.3))(eslint@10.17.0)(typescript@6.0.3)':
     dependencies:
@@ -3090,6 +3137,8 @@ snapshots:
     optionalDependencies:
       picomatch: 4.0.7
 
+  fflate@0.8.4: {}
+
   file-entry-cache@11.1.5:
     dependencies:
       flat-cache: 6.1.23
@@ -3231,6 +3280,8 @@ snapshots:
   magic-string@1.4.5:
     dependencies:
       '@jridgewell/sourcemap-codec': 1.6.0
+
+  meshoptimizer@1.1.1: {}
 
   minimatch@11.0.13:
     dependencies:
@@ -3514,6 +3565,8 @@ snapshots:
     dependencies:
       client-only: 0.0.1
       react: 19.3.1
+
+  three@0.188.0: {}
 
   tiny-lru@11.4.7: {}
 

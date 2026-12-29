@@ -1,15 +1,17 @@
-import type { AbilityView, AmmoView, MatchView, ScoreRow, SelfView } from "@arena/game-client";
+import type { AbilityView, AimView, AmmoView, MatchView, ScoreRow, SelfView } from "@arena/game-client";
 import { WEAPON_TEXTS } from "../../lib/weapons";
 import { RoomInvite } from "./RoomInvite";
 import styles from "./play.module.css";
 
 const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 
-/** HP, cooldowns, time, zone and scores during a match (F4-T03, F4-T04, F4-T06). */
-export function Hud({ match }: { match: MatchView }) {
+/** HP, cooldowns, time, zone and scores during a match (F4-T03, F4-T04, F4-T06). `aim` is for the 3D mode (F9-T04). */
+export function Hud({ match, aim }: { match: MatchView; aim?: AimView | undefined }) {
   const { phase, self, zoneShrinksIn, scores } = match;
   return (
     <div className={styles.hud}>
+      {aim?.locked && self?.alive && <div className={styles.crosshair} />}
+      {aim && aim.hits > 0 && <div key={aim.hits} className={styles.hitMarker} data-testid="hit-marker" />}
       <div className={styles.top}>
         <PhaseBanner match={match} />
         {match.roomCode && (phase === "waiting" || phase === "countdown") && <RoomInvite code={match.roomCode} />}
@@ -72,7 +74,7 @@ function SelfPanel({ self }: { self: SelfView }) {
       {self.ammo && <Ammo name={WEAPON_TEXTS[self.weapon].name} ammo={self.ammo} />}
       <div className={styles.abilities}>
         <Ability name="Fire" keyName="Click" ability={self.fire} />
-        <Ability name="Dash" keyName="Space" ability={self.dash} />
+        {self.dash && <Ability name="Dash" keyName="Space" ability={self.dash} />}
         {self.shield && <Ability name="Shield" keyName="Shift" ability={self.shield} active={self.shielded} />}
       </div>
     </div>
