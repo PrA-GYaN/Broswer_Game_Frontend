@@ -4,7 +4,7 @@ import { refusalOfJoin, type MatchHistoryResponse, type ProfileResponse, type Re
 import Link from "next/link";
 import { useState } from "react";
 import { LoadProblem, Loading } from "../../../components/LoadStatus";
-import { SiteNav } from "../../../components/SiteNav";
+import { SiteFooter, SiteHeader } from "../../../components/SiteHeader";
 import { formatDate, formatNumber, formatRating, formatRatingChange } from "../../../lib/format";
 import { MODES, modeName } from "../../../lib/modes";
 import { readApi } from "../../../lib/read-api";
@@ -20,27 +20,44 @@ export function Profile({ username }: { username: string }) {
   });
   if (result.status === "failed" && result.refusal.reason === "not_found") {
     return (
-      <main className="page">
-        <h1>Player not found</h1>
-        <p className="lead">There is no player at this address. Guests don’t have a profile.</p>
-        <SiteNav />
-      </main>
+      <>
+        <SiteHeader />
+        <main className="page">
+          <h1>Player not found</h1>
+          <p className="lead">There is no player at this address. Guests don’t have a profile.</p>
+        </main>
+        <SiteFooter />
+      </>
     );
   }
   return (
-    <main className="page">
-      <h1>{result.status === "loaded" ? result.data.profile.name : "Player profile"}</h1>
-      {result.status === "loading" && <Loading />}
-      {result.status === "failed" && <LoadProblem refusal={result.refusal} onRetry={retry} />}
-      {result.status === "loaded" && (
-        <>
-          <p className="muted">@{result.data.profile.username}</p>
-          <Stats profile={result.data.profile} />
-          <History username={username} first={result.data.history} />
-        </>
-      )}
-      <SiteNav />
-    </main>
+    <>
+      <SiteHeader />
+      <main className="page">
+        {result.status === "loaded" ? (
+          <div className="who">
+            <span className="monogram" aria-hidden="true">
+              {result.data.profile.name.charAt(0)}
+            </span>
+            <div>
+              <h1>{result.data.profile.name}</h1>
+              <p className="muted">@{result.data.profile.username}</p>
+            </div>
+          </div>
+        ) : (
+          <h1>Player profile</h1>
+        )}
+        {result.status === "loading" && <Loading />}
+        {result.status === "failed" && <LoadProblem refusal={result.refusal} onRetry={retry} />}
+        {result.status === "loaded" && (
+          <>
+            <Stats profile={result.data.profile} />
+            <History username={username} first={result.data.history} />
+          </>
+        )}
+      </main>
+      <SiteFooter />
+    </>
   );
 }
 

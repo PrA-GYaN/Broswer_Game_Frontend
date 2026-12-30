@@ -2,10 +2,11 @@ import type { PlayerInput3d } from "@pragyan0000/arena-game-core";
 import { Action3d } from "@pragyan0000/arena-protocol";
 import { moveAlong, turned, type Look } from "./look.js";
 
-type Key = "forward" | "back" | "left" | "right" | "jump" | "reload" | "fire";
+type Key = "forward" | "back" | "left" | "right" | "jump" | "reload" | "use" | "fire" | "scope";
 
 /** By position on the keyboard, so WASD is the same four keys on every layout. */
-const KEYS: Readonly<Record<string, Key>> = { KeyW: "forward", KeyS: "back", KeyA: "left", KeyD: "right", Space: "jump", KeyR: "reload" };
+const KEYS: Readonly<Record<string, Key>> = { KeyW: "forward", KeyS: "back", KeyA: "left", KeyD: "right", Space: "jump", KeyR: "reload", KeyE: "use" };
+const BUTTONS: Readonly<Record<number, Key>> = { 0: "fire", 2: "scope" };
 
 /**
  * Mouse look and keys of the 3D mode (F8-T04). Clicking the canvas locks the mouse, and
@@ -14,6 +15,8 @@ const KEYS: Readonly<Record<string, Key>> = { KeyW: "forward", KeyS: "back", Key
 export class FpsControls {
   look: Look = { yaw: 0, pitch: 0 };
   sensitivity = 1;
+  /** How much larger the scope shows everything. The mouse gets as much slower. */
+  zoom = 1;
   readonly #canvas: HTMLCanvasElement;
   readonly #held = new Set<Key>();
   /** Pressed since the last tick, so that a short tap still counts. */
@@ -35,7 +38,7 @@ export class FpsControls {
     document.addEventListener(
       "mousemove",
       ({ movementX, movementY }) => {
-        if (this.locked) this.look = turned(this.look, movementX, movementY, this.sensitivity);
+        if (this.locked) this.look = turned(this.look, movementX, movementY, this.sensitivity / this.zoom);
       },
       { signal },
     );
@@ -54,14 +57,16 @@ export class FpsControls {
     canvas.addEventListener(
       "mousedown",
       ({ button }) => {
+        const key = BUTTONS[button];
         // The click that locks the mouse is not a shot.
-        if (button !== 0 || !this.locked) return;
-        this.#held.add("fire");
-        this.#tapped.add("fire");
+        if (!key || !this.locked) return;
+        this.#held.add(key);
+        this.#tapped.add(key);
       },
       { signal },
     );
-    window.addEventListener("mouseup", ({ button }) => button === 0 && this.#held.delete("fire"), { signal });
+    canvas.addEventListener("contextmenu", (event) => event.preventDefault(), { signal });
+    window.addEventListener("mouseup", ({ button }) => BUTTONS[button] && this.#held.delete(BUTTONS[button]), { signal });
     window.addEventListener("keyup", ({ code }) => KEYS[code] && this.#held.delete(KEYS[code]), { signal });
     window.addEventListener("blur", () => this.#releaseAll(), { signal });
   }
@@ -102,7 +107,13 @@ export class FpsControls {
       move: moveAlong(yaw, on("forward") - on("back"), on("right") - on("left")),
       yaw,
       pitch,
-      actions: on("fire") * Action3d.FIRE + on("reload") * Action3d.RELOAD + on("jump") * Action3d.JUMP,
+      actions:
+        on("fire") * Action3d.FIRE +
+        on("reload") * Action3d.RELOAD +
+        on("jump") * Action3d.JUMP +
+        on("scope") * Action3d.SCOPE +
+        // Once per press: held down, it would open and close the door again and again.
+        Number(this.#tapped.has("use")) * Action3d.USE,
     };
   }
 

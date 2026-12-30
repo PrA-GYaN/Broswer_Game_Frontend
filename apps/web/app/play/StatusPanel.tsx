@@ -38,7 +38,7 @@ export function StatusPanel({ view: { status, match }, onRetry, onPlayAgain, onL
   );
   switch (status.kind) {
     case "connecting":
-      return <Connecting />;
+      return <Waiting title="Connecting…" />;
     case "refused": {
       const { title, text, remedy } = refusalText(status.refusal);
       return (
@@ -67,35 +67,49 @@ export function StatusPanel({ view: { status, match }, onRetry, onPlayAgain, onL
       );
     case "connected":
     case "finished": {
-      if (match?.phase !== "ended") return null;
+      // In the room, but nothing has been drawn yet.
+      if (!match) return <Waiting title="Preparing the arena…" />;
+      if (match.phase !== "ended") return null;
       const own = match.scores.find(({ isSelf }) => isSelf);
       return (
         <Panel
+          won={own?.placement === 1}
           title={own?.placement === 1 ? "You won!" : own ? `You placed ${own.placement} of ${match.scores.length}` : "Match over"}
           text={status.kind === "connected" ? `The room closes in ${match.secondsLeft} s.` : "The room has closed."}
         >
-          <ScoreTable rows={match.scores} final />
+          <div className="scroll">
+            <ScoreTable rows={match.scores} final />
+          </div>
+          <div className="buttons">
+            {playAgain}
+            {onPlayAgain && (
+              <button className="button outline" onClick={onLeave}>
+                Change weapon
+              </button>
+            )}
+          </div>
           <Link href={`/match/${match.matchId}`}>Match summary</Link>
-          {playAgain}
-          {onPlayAgain && (
-            <button className="button outline" onClick={onLeave}>
-              Change weapon
-            </button>
-          )}
         </Panel>
       );
     }
   }
 }
 
-function Connecting() {
-  return <Panel title="Connecting…" text={useSlow() ? WAKING_UP : undefined} />;
+function Waiting({ title }: { title: string }) {
+  const slow = useSlow();
+  return (
+    <div className={styles.waiting} role="status">
+      <h1>{title}</h1>
+      <div className="busyLine" />
+      {slow && <p>{title === "Connecting…" ? WAKING_UP : "This takes a little longer the first time."}</p>}
+    </div>
+  );
 }
 
-function Panel({ title, text, children }: { title: string; text?: string | undefined; children?: ReactNode }) {
+function Panel({ title, text, won, children }: { title: string; text?: string | undefined; won?: boolean; children?: ReactNode }) {
   return (
     <div className={styles.overlay}>
-      <section className={styles.panel} role="status">
+      <section className={styles.panel} role="status" data-won={won}>
         <h1>{title}</h1>
         {text && <p>{text}</p>}
         {children}

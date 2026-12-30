@@ -9,6 +9,14 @@ export const WEAPON_TEXTS: Readonly<Record<Weapon, { readonly name: string; read
   sniper: { name: "Sniper", strength: "Fast bullet, long range, high damage", weakness: "Very slow to fire, weak up close" },
 };
 
+/** What is different in 3D, where shots hit at once. */
+const TEXTS_3D: Partial<Record<Weapon, { readonly strength: string; readonly weakness: string }>> = {
+  pistol: { strength: "Accurate at any distance, quick to reload", weakness: "Slow to win without hits to the head" },
+  smg: { strength: "Very fast fire, the best on the move", weakness: "Weak and hard to control far away" },
+  sniper: { strength: "The same high damage at any distance", weakness: "Very slow to fire, wild without its scope" },
+};
+export const weaponTexts = (weapon: Weapon, mode: GameMode) => ({ ...WEAPON_TEXTS[weapon], ...(mode === FPS_MODE && TEXTS_3D[weapon]) });
+
 const STORAGE_KEY = "arena.weapon";
 /** In memory too, for browsers that don't allow storage. */
 let picked: Weapon | undefined;

@@ -1,9 +1,19 @@
 /** The 3D mode without a graphics card: looking, moving and the shapes of the map (Sprint F8). */
-import { ARENA_3D, MAX_PITCH, type MapRamp } from "@pragyan0000/arena-game-core";
-import { Vector3 } from "three";
+import { readFile } from "node:fs/promises";
+import { HEAD_HEIGHT, HEAD_RADIUS, MAPS_3D, MAX_PITCH, damageAt, type MapRamp } from "@pragyan0000/arena-game-core";
+import { DoubleSide, Group, Mesh, MeshBasicMaterial, Raycaster, Vector3 } from "three";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 import { describe, expect, it } from "vitest";
 import { moveAlong, turned } from "../src/fps/look.js";
-import { mapGeometries, solidGeometry } from "../src/fps/mapGeometry.js";
+import type { Operator } from "../src/fps/assets.js";
+import { GUN_SHAPES } from "../src/fps/guns.js";
+import { SURFACES, mapGeometries, solidGeometry } from "../src/fps/mapGeometry.js";
+import { lookOf } from "../src/fps/mapLooks.js";
+import { OperatorFigure } from "../src/fps/operator.js";
+import { OUT_OF_REACH, PROUD } from "../src/fps/scenery.js";
+import { opennessOf } from "../src/fps/surfaceMaterials.js";
+import { MAPS, gunGuide, mapName } from "../src/guide/index.js";
 
 describe("looking around", () => {
   it("turns right and up with the mouse, faster with a higher sensitivity", () => {
@@ -47,8 +57,8 @@ describe("moving relative to the view", () => {
 });
 
 describe("the drawn map", () => {
-  it("has every solid in its place, with all faces turned outwards", () => {
-    for (const solid of ARENA_3D.solids) {
+  it.each(MAPS_3D)("$name has every solid in its place, with all faces turned outwards", ({ solids }) => {
+    for (const solid of solids) {
       const geometry = solidGeometry(solid);
       geometry.computeBoundingBox();
       expect(geometry.boundingBox!.min).toMatchObject(solid.min);
@@ -78,10 +88,114 @@ describe("the drawn map", () => {
     for (const top of tops) expect(top[axis]).toBe(value);
   });
 
-  it("is one geometry for each kind, with nothing missing", () => {
-    const geometries = mapGeometries(ARENA_3D);
-    expect([...geometries.keys()].sort()).toEqual(["crate", "floor", "platform", "ramp", "wall"]);
-    const vertices = [...geometries.values()].reduce((sum, geometry) => sum + geometry.getAttribute("position").count, 0);
-    expect(vertices).toBe(ARENA_3D.solids.length * 24);
+  it.each(MAPS_3D)("$name takes one geometry for each surface, and all of it is in colour (F10 AC5)", (map) => {
+    const geometries = mapGeometries(map, lookOf(map));
+    expect(geometries.size).toBeLessThanOrEqual(SURFACES.length);
+    const triangles = [...geometries.values()].reduce((sum, geometry) => sum + geometry.getIndex()!.count / 3, 0);
+    expect(triangles).toBeLessThan(120_000);
+    for (const geometry of geometries.values()) expect(geometry.getAttribute("color").count).toBe(geometry.getAttribute("position").count);
+  });
+
+  it.each(MAPS_3D)("$name shows nothing that a shot would go through, where players are", (map) => {
+    const isInMap = ({ x, z }: Vector3) => x > 0 && z > 0 && x < map.width && z < map.depth;
+    const corner = new Vector3();
+    for (const geometry of mapGeometries(map, lookOf(map)).values()) {
+      const position = geometry.getAttribute("position");
+      for (let i = 0; i < position.count; i++) {
+        corner.fromBufferAttribute(position, i);
+        if (!isInMap(corner) || corner.y >= OUT_OF_REACH) continue;
+        const { x, y, z } = corner;
+        const isAtSolid = map.solids.some(({ min, max }) => x >= min.x - PROUD && x <= max.x + PROUD && z >= min.z - PROUD && z <= max.z + PROUD && y >= min.y - PROUD && y <= max.y + 1);
+        if (!isAtSolid) throw new Error(`Something at ${corner.toArray().join(", ")} is no part of a solid`);
+      }
+    }
+  });
+
+  it.each(MAPS_3D)("the walls and boxes of $name reach as far as they stop a shot", (map) => {
+    // A ray straight at the middle of each upright side has to meet something drawn, within a finger's breadth.
+    const meshes = [...mapGeometries(map, lookOf(map)).values()].map((geometry) => new Mesh(geometry, new MeshBasicMaterial({ side: DoubleSide })));
+    for (const { kind, min, max } of map.solids) {
+      if (kind === "floor" || kind === "ramp") continue;
+      const middle = new Vector3((min.x + max.x) / 2 + 3.3, Math.min((min.y + max.y) / 2, 90) + 2.7, (min.z + max.z) / 2 + 3.3);
+      const from = middle.clone().setX(min.x - 15);
+      const hit = new Raycaster(from, new Vector3(1, 0, 0), 0, 40).intersectObjects(meshes)[0];
+      expect(hit, `${kind} at ${min.x}, ${min.z}`).toBeDefined();
+      expect(Math.abs(hit!.point.x - min.x)).toBeLessThanOrEqual(PROUD);
+    }
+  });
+
+  it("Citadel tells stone, wood and metal apart, and its two sites", () => {
+    const citadel = MAPS_3D.find(({ id }) => id === "citadel-01")!;
+    expect([...mapGeometries(citadel, lookOf(citadel)).keys()]).toEqual([...SURFACES]);
+    const containers = citadel.solids.filter(({ material }) => material === "metal").map(lookOf(citadel).colorOf);
+    expect(new Set(containers).size).toBe(2);
+  });
+
+  it("is darker in a corner than in the open", () => {
+    const citadel = MAPS_3D.find(({ id }) => id === "citadel-01")!;
+    const { cells, columns } = opennessOf(citadel);
+    const at = (x: number, z: number) => cells[Math.floor(z / 10) * columns + Math.floor(x / 10)]!;
+    expect(at(1500, 1000)).toBeGreaterThan(200);
+    expect(at(5, 5)).toBeLessThan(at(1500, 1000) * 0.7);
+  });
+});
+
+describe("the people", () => {
+  const load = async (): Promise<Operator> => {
+    const file = await readFile(new URL("../../../apps/web/public/3d/operator.glb", import.meta.url));
+    const { scene, animations } = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).parseAsync(new Uint8Array(file).buffer, "");
+    return { scene, clips: animations };
+  };
+  const place = (figure: OperatorFigure, bone: string) => figure.root.worldToLocal(figure.root.getObjectByName(bone)!.getWorldPosition(new Vector3()));
+
+  it("have their heads where shots hit them, however they move", async () => {
+    const operator = await load();
+    for (const [ahead, aside] of [[0, 0], [300, 0], [-300, 0], [0, 300], [0, -300], [210, 210]] as const) {
+      const figure = new OperatorFigure(operator, 0xffffff);
+      for (let frame = 0; frame < 90; frame++) {
+        figure.move(ahead, aside, 0, frame % 2 === 0, 1 / 60);
+        // From the neck to the top of the helmet.
+        const [neck, top] = [place(figure, "Head"), place(figure, "Head_end")];
+        expect(Math.hypot(neck.x, neck.z)).toBeLessThan(HEAD_RADIUS / 2);
+        expect(Math.hypot(top.x, top.z)).toBeLessThan(HEAD_RADIUS);
+        expect(top.y).toBeGreaterThan(HEAD_HEIGHT);
+        expect(top.y).toBeLessThan(HEAD_HEIGHT + HEAD_RADIUS + 2);
+      }
+      figure.dispose();
+    }
+  });
+
+  it.each(["pistol", "smg", "shotgun", "sniper"] as const)("hold the %s with both hands", async (weapon) => {
+    const figure = new OperatorFigure(await load(), 0xffffff);
+    const gun = new Group();
+    const { long, support } = GUN_SHAPES[weapon];
+    gun.position.set(long ? 10 : 21, 63, long ? 5 : 2.5);
+    figure.move(0, 0, 0, long, 1 / 60);
+    figure.hold(gun, weapon);
+    expect(place(figure, "WristR").distanceTo(gun.position)).toBeLessThan(6);
+    expect(place(figure, "WristL").distanceTo(gun.position.clone().add(new Vector3(support.x, support.y, support.z)))).toBeLessThan(8);
+  });
+});
+
+describe("what players read about guns and maps", () => {
+  it.each(["pistol", "smg", "shotgun", "sniper"] as const)("the numbers of the %s are the server's, right up to the ends of each row (F10 AC4)", (gun) => {
+    const { rows } = gunGuide(gun);
+    expect(rows[0]!.from).toBe(0);
+    expect(rows.at(-1)!.to).toBeUndefined();
+    rows.forEach(({ from, to, head, body, legs }, i) => {
+      if (i > 0) expect(from).toBe(rows[i - 1]!.to);
+      for (const metres of [from + 0.01, to ?? 1000]) {
+        expect([head, body, legs]).toEqual((["head", "body", "legs"] as const).map((part) => damageAt(gun, metres * 50, part)));
+      }
+    });
+  });
+
+  it("knows every map by name, and none that doesn't exist", () => {
+    expect(MAPS).toEqual([
+      { id: "arena-3d-01", name: "Arena" },
+      { id: "citadel-01", name: "Citadel" },
+    ]);
+    expect(mapName("citadel-01")).toBe("Citadel");
+    expect(mapName("arena-01")).toBeUndefined();
   });
 });

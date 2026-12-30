@@ -81,6 +81,8 @@ export interface MatchView {
   readonly botsEnabled: boolean;
   /** For inviting others to a private room. Empty in a public one. */
   readonly roomCode: string;
+  /** Undefined in Classic, which has only one map. */
+  readonly mapName: string | undefined;
   readonly self: SelfView | undefined;
   /** Until the safe zone shrinks. Undefined after the last time. */
   readonly zoneShrinksIn: number | undefined;
@@ -117,8 +119,24 @@ export interface GameView {
 export interface AimView {
   /** Whether the mouse and the keys control the player. */
   readonly locked: boolean;
-  /** Bullets of theirs that have hit somebody so far, for the hit marker. */
-  readonly hits: number;
+  /** The latest shot of theirs that the server says has hit somebody. */
+  readonly hit: HitView | undefined;
+  /** How far from the middle of the screen the next shot can go, as a part of the screen's height. */
+  readonly spread: number;
+  /** Whether they look through the sniper's scope. */
+  readonly scoped: boolean;
+  /** What the use key would do to the door they stand at. Undefined: there is none in reach. */
+  readonly door: "open" | "close" | undefined;
+  /** The name of the part of the map they are in. Undefined where it has none. */
+  readonly area: string | undefined;
+}
+
+export interface HitView {
+  /** Counts the hits, to tell one from the next. */
+  readonly count: number;
+  readonly head: boolean;
+  /** HP it took, of everybody it hit. */
+  readonly damage: number;
 }
 
 /** What the states of both modes have in common. */
@@ -163,6 +181,7 @@ export function viewMatchWith(self: SelfView | undefined, state: MatchState, tic
     needsPlayer: phase === "waiting" && state.phaseEndsAt === 0,
     botsEnabled: state.botsEnabled,
     roomCode: state.roomCode,
+    mapName: undefined,
     self,
     zoneShrinksIn: phase === "playing" && zone.shrinksAt > 0 ? secondsUntil(zone.shrinksAt, tick) : undefined,
     scores: results(state, summary)
@@ -197,7 +216,7 @@ function armed(self: PlayerState, tick: number): Pick<SelfView, "weapon" | "ammo
   return { weapon, ammo: ammoOf(self, gun, tick), fire, shield: undefined };
 }
 
-export function ammoOf({ ammo, reloadUntil }: Pick<PlayerState, "ammo" | "reloadUntil">, gun: GunProfile, tick: number): AmmoView {
+export function ammoOf({ ammo, reloadUntil }: Pick<PlayerState, "ammo" | "reloadUntil">, gun: Pick<GunProfile, "magazine" | "reloadTicks">, tick: number): AmmoView {
   const reloading = tick < reloadUntil;
   return {
     left: reloading ? 0 : reloadUntil > 0 ? gun.magazine : ammo,

@@ -17,6 +17,10 @@
       "types": "./dist/fps/index.d.ts",
       "default": "./dist/fps/index.js"
     },
+    "./guide": {
+      "types": "./dist/guide/index.d.ts",
+      "default": "./dist/guide/index.js"
+    },
     "./redact": {
       "types": "./dist/access/redact.d.ts",
       "default": "./dist/access/redact.js"
@@ -34,8 +38,8 @@
   "dependencies": {
     "@colyseus/schema": "5.0.53",
     "@colyseus/sdk": "0.18.10",
-    "@pragyan0000/arena-game-core": "0.9.0",
-    "@pragyan0000/arena-protocol": "0.9.0",
+    "@pragyan0000/arena-game-core": "0.10.0",
+    "@pragyan0000/arena-protocol": "0.10.0",
     "pixi.js": "8.24.0",
     "three": "0.188.0"
   },

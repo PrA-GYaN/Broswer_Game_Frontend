@@ -4,7 +4,7 @@ The browser side of Project Arena, a real-time multiplayer arena game: the Next.
 
 The game server, shared game rules and message formats live in the backend repository, [Broswer_Game_Backend](https://github.com/PrA-GYaN/Broswer_Game_Backend).
 
-**Status:** Sprints F8 and F9 (backend Sprint 8): there are two modes, 3D in first person, which is offered first, and Classic, seen from above. Before a match, each player picks one of four guns, or in Classic the laser. A visitor is a guest with a name of their choice, plays complete matches with other players and labelled bots, and can invite friends to a private room. Guests who sign in with Google or GitHub keep their matches and rating. Sign-in is built, but hidden until the providers are set up.
+**Status:** Sprint F10 (backend Sprint 10): there are two modes, 3D in first person, which is offered first, and Classic, seen from above. 3D has two maps, Arena and Citadel, and guns that hit at once. Before a match, each player picks one of four guns, or in Classic the laser. A visitor is a guest with a name of their choice, plays complete matches with other players and labelled bots, and can invite friends to a private room. Guests who sign in with Google or GitHub keep their matches and rating. Sign-in is built, but hidden until the providers are set up.
 
 ## Local development
 
@@ -22,7 +22,7 @@ To play against a local game server, start it from the backend repository (its R
 
 `/play` starts with a lobby: choose a name, a mode and a weapon, then the public arena, a new private room, or the code of one. Bots fill the public arena, so one player is enough. A room code knows its own mode.
 
-- **3D:** click "Take control" to give the game the mouse, and press Esc to get it back. The mouse looks around and fires, WASD moves, Space jumps and R reloads. It needs WebGL 2.
+- **3D:** click "Take control" to give the game the mouse, and press Esc to get it back. The mouse looks around and fires, and its right button holds up the sniper's scope. WASD moves, Space jumps, R reloads and E uses doors. The crosshair shows how far a shot can stray: stand still to shoot straight. It needs WebGL 2. The server draws the map of a public match, and the host of a private room can pick one.
 - **Classic:** WASD moves, the mouse aims and fires, Space dashes, Shift shields (laser only) and R reloads (guns only).
 
 The button at the bottom right switches the sound off.
@@ -73,6 +73,8 @@ Browsers ask the game server for this data themselves (`packages/game-client/src
 apps/web/              Next.js website (Vercel)
 packages/game-client/  browser game: rendering, input, prediction, interpolation
                        src/fps is the 3D mode, with an entry point of its own
+                       (its models and materials are in apps/web/public/3d, all public domain)
+                       src/guide has the guns' numbers and the maps' names for the pages
 docs/netcode.md        how the client hides latency
 packages/config/       shared TypeScript, lint and environment-check config
 ```

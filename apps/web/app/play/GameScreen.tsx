@@ -1,7 +1,7 @@
 "use client";
 
 import type { Game, GameView } from "@arena/game-client";
-import { DEFAULT_MODE, FPS_MODE, refusalOfJoin } from "@arena/game-client/access";
+import { CORE_MODE, DEFAULT_MODE, FPS_MODE, refusalOfJoin } from "@arena/game-client/access";
 import type { Game3d } from "@arena/game-client/fps";
 import { useEffect, useRef, useState } from "react";
 import { GAME_SERVER_URL, access } from "../../lib/player-access";
@@ -34,6 +34,8 @@ export function GameScreen({ choice, onLeave }: { choice: Choice; onLeave: () =>
   const [round, setRound] = useState(0);
   const [view, setView] = useState(CONNECTING);
   const [game, setGame] = useState<Game | Game3d>();
+  /** Of Classic, which needs no menu to let go of the mouse. */
+  const [menuOpen, setMenuOpen] = useState(false);
   const [debug, setDebug] = useState(() => new URLSearchParams(window.location.search).get("debug") === "1");
 
   useEffect(() => {
@@ -54,6 +56,7 @@ export function GameScreen({ choice, onLeave }: { choice: Choice; onLeave: () =>
       started?.dispose();
       setGame(undefined);
       setView(CONNECTING);
+      setMenuOpen(false);
     };
   }, [round, choice]);
 
@@ -74,18 +77,37 @@ export function GameScreen({ choice, onLeave }: { choice: Choice; onLeave: () =>
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.code === "Backquote") setDebug((shown) => !shown);
+      if (event.code === "Escape") setMenuOpen((open) => !open);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
+  const game3d = game && "takeControl" in game ? game : undefined;
+  const inMatch = game !== undefined && view.status.kind === "connected" && view.match !== undefined && view.match.phase !== "ended";
+  const showsMenu = inMatch && (game3d ? !view.aim?.locked : menuOpen);
   return (
     <main className={styles.screen} data-status={view.status.kind} data-phase={view.match?.phase} data-locked={view.aim?.locked}>
       <div ref={host} className={styles.canvas} />
-      {game && "takeControl" in game && view.status.kind === "connected" && view.match && view.match.phase !== "ended" && !view.aim?.locked && <PausePanel game={game} />}
       {view.match && <Hud match={view.match} aim={view.aim} />}
+      {showsMenu && <PausePanel mode={game3d ? FPS_MODE : CORE_MODE} game={game3d} onResume={() => (game3d ? game3d.takeControl() : setMenuOpen(false))} onLeave={onLeave} />}
       <StatusPanel view={view} onRetry={retry} onPlayAgain={isPublic ? retry : undefined} onLeave={onLeave} />
-      {game && <SoundButton key={round} sounds={game.sounds} />}
+      <div className={styles.corner}>
+        {game && <SoundButton key={round} sounds={game.sounds} />}
+        {inMatch && !game3d && (
+          <button
+            type="button"
+            className={styles.small}
+            aria-expanded={menuOpen}
+            onClick={(event) => {
+              setMenuOpen(!menuOpen);
+              event.currentTarget.blur();
+            }}
+          >
+            Menu <kbd>Esc</kbd>
+          </button>
+        )}
+      </div>
       {debug && view.debug && <DebugOverlay debug={view.debug} />}
     </main>
   );
@@ -96,7 +118,7 @@ function SoundButton({ sounds }: { sounds: Game["sounds"] }) {
   return (
     <button
       type="button"
-      className={styles.sound}
+      className={styles.small}
       aria-pressed={!muted}
       onClick={(event) => {
         sounds.setMuted(!muted);
