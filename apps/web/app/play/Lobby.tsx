@@ -1,8 +1,9 @@
 import type { JoinTarget } from "@arena/game-client";
-import { DISPLAY_NAME_MAX, DISPLAY_NAME_MIN, NameRefusedError, refusalOfJoin, roomCodeSchema, type GameMode, type Refusal, type SignInProvider } from "@arena/game-client/access";
+import { DISPLAY_NAME_MAX, DISPLAY_NAME_MIN, FPS_MODE, NameRefusedError, refusalOfJoin, roomCodeSchema, type GameMode, type Map3dId, type Refusal, type SignInProvider } from "@arena/game-client/access";
+import { MAPS } from "@arena/game-client/guide";
 import { useEffect, useRef, useState } from "react";
 import { CAN_SIGN_IN, SignInButtons } from "../../components/SignInButtons";
-import { SiteNav } from "../../components/SiteNav";
+import { SiteHeader } from "../../components/SiteHeader";
 import { chosenMode, modeName, rememberMode } from "../../lib/modes";
 import { access } from "../../lib/player-access";
 import { startSignIn, usePlayer } from "../../lib/sign-in";
@@ -27,6 +28,8 @@ export function Lobby({ invitation, onJoin }: { invitation: string; onJoin: (cho
   const [invitedMode, setInvitedMode] = useState<GameMode>();
   const [weapon, setWeapon] = useState(() => chosenWeapon(mode));
   const [bots, setBots] = useState(false);
+  /** Of a private room in 3D. Undefined: the server draws one. */
+  const [map, setMap] = useState<Map3dId>();
   const [code, setCode] = useState(invitation);
   const [codeProblem, setCodeProblem] = useState(() => (invitation && !roomCodeSchema.safeParse(invitation).success ? CODE_HINT : undefined));
   const [busy, setBusy] = useState(false);
@@ -97,9 +100,10 @@ export function Lobby({ invitation, onJoin }: { invitation: string; onJoin: (cho
   const shown = refusal ?? (signInFailed ? ({ reason: "unauthorized" } as const) : "none");
   const problem = shown === "none" ? undefined : refusalText(shown);
   return (
-    <main className={styles.lobby} data-status="lobby">
-      <div className={styles.lobbyPanel}>
-        <h1>{invited.success ? "You’re invited to a private room" : "Play"}</h1>
+    <div className={styles.lobby}>
+      <SiteHeader />
+      <main className={styles.lobbyMain} data-status="lobby">
+        <h1>{invited.success ? "You’re invited to a private room" : "Get ready to play"}</h1>
 
         {problem && (
           <div className={styles.problem} role="alert">
@@ -108,113 +112,138 @@ export function Lobby({ invitation, onJoin }: { invitation: string; onJoin: (cho
           </div>
         )}
 
-        <form
-          className={styles.section}
-          onSubmit={(event) => {
-            event.preventDefault();
-            void join(invited.success ? { kind: "code", code: invited.data } : { kind: "public" });
-          }}
-        >
-          <label htmlFor="name">Your name</label>
-          <input
-            id="name"
-            ref={nameField}
-            className={styles.field}
-            value={typedName ?? player?.name ?? ""}
-            placeholder="Guest"
-            autoComplete="nickname"
-            spellCheck={false}
-            aria-invalid={nameProblem !== undefined}
-            aria-describedby="name-note"
-            // From here on the field is theirs: a guest name that arrives late must not end up in what they type.
-            onFocus={(event) => setTypedName(event.target.value)}
-            onBlur={(event) => event.target.value === "" && setTypedName(undefined)}
-            onChange={(event) => setTypedName(event.target.value)}
-          />
-          <p id="name-note" className={nameProblem ? styles.warning : styles.note} role={nameProblem ? "alert" : undefined}>
-            {nameProblem ?? `${DISPLAY_NAME_MIN} to ${DISPLAY_NAME_MAX} letters, digits, spaces, _ or -`}
-          </p>
-          {invitedCode ? invitedMode && <p className={styles.note}>This room plays {modeName(invitedMode)}.</p> : <ModePicker value={mode} onPick={pickMode} />}
-          <WeaponPicker mode={invitedCode ? (invitedMode ?? mode) : mode} value={weapon} onPick={setWeapon} />
-          <button className="button" disabled={busy}>
-            {invited.success ? `Join room ${invited.data}` : "Play now"}
-          </button>
-          {invited.success && (
-            <button type="button" className={styles.quiet} disabled={busy} onClick={() => void join({ kind: "public" })}>
-              Play in the public arena instead
-            </button>
-          )}
-          {busy && <p role="status">{slow ? WAKING_UP : "One moment…"}</p>}
-        </form>
+        <div className={styles.lobbyGrid}>
+          <div className={styles.loadout}>
+            {invitedCode ? invitedMode && <p className={styles.roomMode}>This room plays {modeName(invitedMode)}.</p> : <ModePicker value={mode} onPick={pickMode} />}
+            <WeaponPicker mode={invitedCode ? (invitedMode ?? mode) : mode} value={weapon} onPick={setWeapon} />
+          </div>
 
-        {!invited.success && (
-          <section className={styles.section} aria-labelledby="private">
-            <h2 id="private">Play with friends</h2>
-            <label className={styles.check}>
-              <input type="checkbox" checked={bots} onChange={(event) => setBots(event.target.checked)} /> Fill the room with bots
-            </label>
-            <p className={styles.note}>{bots ? "The match starts about 15 seconds after you create the room, so have your friends ready." : "The match starts once a second player has joined."}</p>
-            <button className={styles.secondary} disabled={busy} onClick={() => void join({ kind: "host", bots })}>
-              Create a private room
-            </button>
+          <div className={styles.side}>
             <form
+              className={styles.card}
               onSubmit={(event) => {
                 event.preventDefault();
-                joinByCode();
+                void join(invited.success ? { kind: "code", code: invited.data } : { kind: "public" });
               }}
             >
-              <label htmlFor="code">Have a room code?</label>
-              <div className={styles.row}>
-                <input
-                  id="code"
-                  className={styles.field}
-                  value={code}
-                  placeholder="ABC234"
-                  autoComplete="off"
-                  autoCapitalize="characters"
-                  spellCheck={false}
-                  aria-invalid={codeProblem !== undefined}
-                  aria-describedby={codeProblem ? "code-note" : undefined}
-                  onChange={(event) => setCode(event.target.value)}
-                />
-                <button className={styles.secondary} disabled={busy}>
-                  Join
+              <label htmlFor="name">Your name</label>
+              <input
+                id="name"
+                ref={nameField}
+                className={styles.field}
+                value={typedName ?? player?.name ?? ""}
+                placeholder="Guest"
+                autoComplete="nickname"
+                spellCheck={false}
+                aria-invalid={nameProblem !== undefined}
+                aria-describedby="name-note"
+                // From here on the field is theirs: a guest name that arrives late must not end up in what they type.
+                onFocus={(event) => setTypedName(event.target.value)}
+                onBlur={(event) => event.target.value === "" && setTypedName(undefined)}
+                onChange={(event) => setTypedName(event.target.value)}
+              />
+              <p id="name-note" className={nameProblem ? styles.warning : styles.note} role={nameProblem ? "alert" : undefined}>
+                {nameProblem ?? `${DISPLAY_NAME_MIN} to ${DISPLAY_NAME_MAX} letters, digits, spaces, _ or -`}
+              </p>
+              <button className="button large" disabled={busy}>
+                {invited.success ? `Join room ${invited.data}` : "Play now"}
+              </button>
+              {invited.success && (
+                <button type="button" className={styles.quiet} disabled={busy} onClick={() => void join({ kind: "public" })}>
+                  Play in the public arena instead
                 </button>
-              </div>
-              {codeProblem && (
-                <p id="code-note" className={styles.warning} role="alert">
-                  {codeProblem}
-                </p>
+              )}
+              {busy && (
+                <div role="status" className={styles.busy}>
+                  <div className="busyLine" />
+                  {slow ? WAKING_UP : "One moment…"}
+                </div>
               )}
             </form>
-          </section>
-        )}
 
-        {player?.account ? (
-          <button
-            className={styles.quiet}
-            disabled={busy}
-            onClick={() =>
-              void attempt(async () => {
-                await access.signOut();
-                setTypedName(undefined);
-                setPlayer(await access.player());
-              })
-            }
-          >
-            Sign out
-          </button>
-        ) : (
-          CAN_SIGN_IN && (
-            <section className={styles.section} aria-label="Account">
-              <p className={styles.note}>Sign in to keep your matches and rating, and to appear on the leaderboard.</p>
-              <SignInButtons disabled={busy} onSignIn={(provider) => void signIn(provider)} />
-            </section>
-          )
-        )}
-        <SiteNav />
-      </div>
-    </main>
+            {!invited.success && (
+              <section className={styles.card} aria-labelledby="private">
+                <h2 id="private">Play with friends</h2>
+                <label className={styles.check}>
+                  <input type="checkbox" checked={bots} onChange={(event) => setBots(event.target.checked)} /> Fill the room with bots
+                </label>
+                <p className={styles.note}>{bots ? "The match starts about 15 seconds after you create the room, so have your friends ready." : "The match starts once a second player has joined."}</p>
+                {mode === FPS_MODE && (
+                  <label className={styles.mapChoice}>
+                    Map
+                    <img src={`/art/${map === "citadel-01" ? "citadel" : map ? "arena" : "maps"}.webp`} alt="" width={1120} height={630} />
+                    <select className={styles.field} value={map ?? ""} onChange={(event) => setMap(MAPS.find(({ id }) => id === event.target.value)?.id)}>
+                      <option value="">Any</option>
+                      {MAPS.map(({ id, name }) => (
+                        <option key={id} value={id}>
+                          {name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+                <button className="button outline" disabled={busy} onClick={() => void join({ kind: "host", bots, map: mode === FPS_MODE ? map : undefined })}>
+                  Create a private room
+                </button>
+                <form
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    joinByCode();
+                  }}
+                >
+                  <label htmlFor="code">Have a room code?</label>
+                  <div className={styles.row}>
+                    <input
+                      id="code"
+                      className={styles.field}
+                      value={code}
+                      placeholder="ABC234"
+                      autoComplete="off"
+                      autoCapitalize="characters"
+                      spellCheck={false}
+                      aria-invalid={codeProblem !== undefined}
+                      aria-describedby={codeProblem ? "code-note" : undefined}
+                      onChange={(event) => setCode(event.target.value)}
+                    />
+                    <button className="button outline" disabled={busy}>
+                      Join
+                    </button>
+                  </div>
+                  {codeProblem && (
+                    <p id="code-note" className={styles.warning} role="alert">
+                      {codeProblem}
+                    </p>
+                  )}
+                </form>
+              </section>
+            )}
+
+            {player?.account ? (
+              <button
+                className={styles.quiet}
+                disabled={busy}
+                onClick={() =>
+                  void attempt(async () => {
+                    await access.signOut();
+                    setTypedName(undefined);
+                    setPlayer(await access.player());
+                  })
+                }
+              >
+                Sign out
+              </button>
+            ) : (
+              CAN_SIGN_IN && (
+                <section className={styles.card} aria-label="Account">
+                  <p className={styles.note}>Sign in to keep your matches and rating, and to appear on the leaderboard.</p>
+                  <SignInButtons disabled={busy} onSignIn={(provider) => void signIn(provider)} />
+                </section>
+              )
+            )}
+          </div>
+        </div>
+      </main>
+    </div>
   );
 }
 

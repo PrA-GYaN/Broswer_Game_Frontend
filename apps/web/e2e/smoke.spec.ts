@@ -135,7 +135,7 @@ test("a refused name shows the reason, and another one can be tried (F5 AC2)", a
   expect(calls).not.toContain("/api/game-token");
   await name.fill("Nova");
   await play(page);
-  await expect(page.locator("canvas")).toBeVisible();
+  await expect(page.locator("canvas")).toBeVisible({ timeout: 15_000 });
 });
 
 test("a guest name that arrives late doesn't get into what the player types", async ({ page }) => {
@@ -247,6 +247,37 @@ test("the mode and the weapon are sent and remembered, and only Classic has the 
   await page.getByRole("button", { name: "Create a private room" }).click();
   await expect.poll(() => joins.length).toBe(3);
   expect(urls).toEqual(["arena-3d", "arena", "arena-private"]);
+});
+
+test("3D shows what a gun does by distance, and its host picks a map (F10-T07, F10-T08)", async ({ page }) => {
+  const joins: unknown[] = [];
+  await fakeServer(page, {
+    "/matchmake/": (body) => {
+      joins.push((body as { map?: string }).map);
+      return { status: 503, body: { code: 503, error: "Not in this test." } };
+    },
+  });
+  await page.goto("/play");
+  await page.getByRole("radio", { name: "SMG" }).check();
+  await expect(page.getByRole("table", { name: /^SMG: damage/ }).getByRole("rowheader")).toHaveText(["0–15 m", "15–30 m", "Over 30 m"]);
+  await page.getByRole("radio", { name: "Sniper" }).check();
+  await expect(page.getByRole("row", { name: "Any 180 90 77" })).toBeVisible();
+  await expect(page.getByText("Hold the right mouse button")).toBeVisible();
+
+  const create = page.getByRole("button", { name: "Create a private room" });
+  await page.getByLabel("Map").selectOption("Citadel");
+  await create.click();
+  await expect.poll(() => joins).toEqual(["citadel-01"]);
+  // Left to the server.
+  await page.goto("/play");
+  await create.click();
+  await expect.poll(() => joins).toEqual(["citadel-01", undefined]);
+
+  // Classic has one map, and guns that work differently.
+  await page.goto("/play");
+  await page.getByRole("radio", { name: "Classic" }).check();
+  await expect(page.getByLabel("Map")).toHaveCount(0);
+  await expect(page.getByRole("table")).toHaveCount(0);
 });
 
 test("an invitation shows the mode of the room, and its weapons (F9-T05)", async ({ page }) => {

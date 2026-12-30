@@ -8,10 +8,9 @@ const PlayScreen = dynamic(() => import("./PlayScreen").then((module) => module.
   ssr: false,
   loading: () => (
     <main className={styles.screen}>
-      <div className={styles.overlay}>
-        <div className={styles.panel} role="status">
-          <h1>Loading…</h1>
-        </div>
+      <div className={styles.waiting} role="status">
+        <h1>Loading…</h1>
+        <div className="busyLine" />
       </div>
     </main>
   ),

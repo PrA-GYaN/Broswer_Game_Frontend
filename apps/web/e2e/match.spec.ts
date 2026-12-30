@@ -1,5 +1,5 @@
 /**
- * Real matches in real browsers (F1 to F9), against a game server on
+ * Real matches in real browsers (F1 to F10), against a game server on
  * NEXT_PUBLIC_GAME_SERVER_URL. Runs with E2E_GAME_SERVER=1. They run one after
  * the other, because every page draws the arena.
  */
@@ -504,4 +504,60 @@ test("3D: two browsers move, jump, fire, reload and see each other on a poor con
   // The results need the mouse.
   await expect(a.locator("main")).toHaveAttribute("data-locked", "false");
   await leave(a);
+});
+
+test("3D: a lone guest finishes a match on Citadel with bots, and finds the map in the summary (F10)", async ({ page }) => {
+  test.setTimeout(280_000);
+  await page.goto("/play?debug=1");
+  await page.getByRole("radio", { name: "3D" }).check();
+  await page.getByRole("radio", { name: "Sniper" }).check();
+  await page.getByLabel("Map").selectOption("Citadel");
+  await host(page, true);
+  await expect(page.getByText("Map: Citadel")).toBeVisible();
+  await page.getByRole("button", { name: "Take control" }).click();
+  await expect(page.locator("main")).toHaveAttribute("data-locked", "true");
+  await inPhase(page, "playing");
+  await expect(page.getByTestId("area")).not.toBeEmpty();
+
+  // Its lines, since the box around them has no size.
+  await expect(page.getByTestId("crosshair").locator("i").first()).toBeVisible();
+  await page.mouse.down({ button: "right" });
+  await expect(page.getByTestId("scope")).toBeVisible();
+  await expect(page.getByTestId("crosshair")).toHaveCount(0);
+  const ammo = page.getByTestId("ammo");
+  const full = await ammo.innerText();
+  await page.mouse.click(640, 360);
+  await expect(ammo).not.toHaveText(full);
+  await page.mouse.up({ button: "right" });
+  await expect(page.getByTestId("scope")).toHaveCount(0);
+
+  await inPhase(page, "ended", 200_000);
+  await expect(page.getByRole("rowheader", { name: /^\[BOT\] / })).toHaveCount(5);
+  await page.getByRole("link", { name: "Match summary" }).click();
+  await expect(async () => {
+    if (await page.getByRole("button", { name: "Look again" }).isVisible()) await page.getByRole("button", { name: "Look again" }).click();
+    await expect(page.getByText(/^3D · Citadel · /)).toBeVisible({ timeout: 1000 });
+  }).toPass({ timeout: 15_000 });
+});
+
+test("the menu opens during a match, and leads back to it or out of it", async ({ page }) => {
+  await page.goto("/play");
+  await page.getByRole("radio", { name: "Classic" }).check();
+  await page.getByRole("button", { name: "Create a private room" }).click();
+  await inPhase(page, "waiting");
+  const menu = page.getByRole("region", { name: "Menu" });
+  await expect(menu).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await menu.getByRole("button", { name: "Back to the match" }).click();
+  await expect(menu).toHaveCount(0);
+  await page.getByRole("button", { name: "Menu" }).click();
+  await menu.getByRole("button", { name: "Leave the match" }).click();
+  await expect(page.getByRole("button", { name: "Play now" })).toBeVisible();
+
+  // In 3D it is there whenever the mouse is free.
+  await page.getByRole("radio", { name: "3D" }).check();
+  await page.getByRole("button", { name: "Create a private room" }).click();
+  await inPhase(page, "waiting");
+  await menu.getByRole("button", { name: "Leave the match" }).click();
+  await expect(page.getByRole("button", { name: "Play now" })).toBeVisible();
 });

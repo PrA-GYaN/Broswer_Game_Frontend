@@ -8,10 +8,10 @@
  *   3. draws everyone else where they were INTERP_DELAY ago, from the server's states.
  */
 import { TICK_MS, isShielded, type PlayerState } from "@pragyan0000/arena-game-core";
-import { Action, type ArenaStateSnapshot, type BulletEnd, type BulletStart, type InputMsg } from "@pragyan0000/arena-protocol";
+import { Action, type ArenaStateSnapshot, type InputMsg } from "@pragyan0000/arena-protocol";
 import { MatchGame, type FrameTime, type GameOptions } from "./MatchGame.js";
 import { Controls, type HeldControls } from "./input/Controls.js";
-import { CLASSIC_WIRE } from "./net/wire.js";
+import { CLASSIC_WIRE, type BulletsMessage } from "./net/wire.js";
 import { DISTANT } from "./audio/Sounds.js";
 import { BulletTracks } from "./netcode/BulletTracks.js";
 import { CorrectionSmoother } from "./netcode/CorrectionSmoother.js";
@@ -30,7 +30,7 @@ interface OwnShot {
   readonly aim: number;
 }
 
-export class Game extends MatchGame<ArenaStateSnapshot, BulletStart, BulletEnd> {
+export class Game extends MatchGame<ArenaStateSnapshot, BulletsMessage> {
   protected override readonly buffer = new SnapshotBuffer();
   readonly #smoother = new CorrectionSmoother();
   #renderer: Renderer | undefined;
@@ -68,11 +68,9 @@ export class Game extends MatchGame<ArenaStateSnapshot, BulletStart, BulletEnd> 
     this.#predictor = new Predictor(selfId);
     this.#bullets = new BulletTracks(selfId);
   }
-  protected override onBulletsStarted(bullets: readonly BulletStart[]): void {
-    this.#bullets?.start(bullets, performance.now());
-  }
-  protected override onBulletsEnded(bullets: readonly BulletEnd[]): void {
-    this.#bullets?.end(bullets);
+  protected override onMessage(message: BulletsMessage): void {
+    if ("started" in message) this.#bullets?.start(message.started, performance.now());
+    else this.#bullets?.end(message.ended);
   }
   protected override onReconnected(): void {
     this.#predictor?.dropPending();

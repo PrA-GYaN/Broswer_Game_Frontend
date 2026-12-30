@@ -40,6 +40,8 @@ const nextConfig: NextConfig = {
   },
   async headers() {
     return [
+      // Models and materials of the 3D mode, and the pages' pictures: a second visit needs no download, and a change arrives within a day.
+      ...["/3d/:file*", "/art/:file*"].map((source) => ({ source, headers: [{ key: "Cache-Control", value: "public, max-age=86400, stale-while-revalidate=604800" }] })),
       {
         source: "/:path*",
         headers: [

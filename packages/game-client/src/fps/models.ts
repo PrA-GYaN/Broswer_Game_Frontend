@@ -1,6 +1,9 @@
-/** Players and guns out of simple boxes, made here: nothing to load, and no licence (F9-T01, F9-T02). They look along +x, and y is up. */
+/**
+ * Names over heads, and players, guns and pickups out of simple boxes (F9-T01, F9-T02): what is
+ * drawn in place of a model that can't be loaded. They look along +x, and y is up.
+ */
 import type { GunId } from "@pragyan0000/arena-game-core";
-import { BoxGeometry, CanvasTexture, SRGBColorSpace, Sprite, SpriteMaterial, type BufferGeometry } from "three";
+import { BoxGeometry, CanvasTexture, Group, Mesh, MeshStandardMaterial, SRGBColorSpace, Sprite, SpriteMaterial, type BufferGeometry } from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 
 type Box = readonly [length: number, height: number, width: number, x: number, y: number, z: number];
@@ -13,20 +16,15 @@ function boxes(list: readonly Box[]): BufferGeometry {
 }
 
 /** Feet at the origin, 90 high, as wide as the body that bullets hit. */
-export const bodyGeometry = () =>
+const bodyGeometry = () =>
   boxes([
     [12, 34, 11, 0, 17, -7],
     [12, 34, 11, 0, 17, 7],
     [17, 32, 32, 0, 50, 0],
     [12, 8, 26, 8, 58, 0],
   ]);
-export const headGeometry = () => boxes([[17, 20, 17, 0, 78, 0]]);
-export const visorGeometry = () => boxes([[4, 6, 14, 8, 80, 0]]);
-
-/** The end of each barrel, from the grip. */
-export const GUN_LENGTHS: Readonly<Record<GunId, number>> = { pistol: 17, smg: 25, shotgun: 35, sniper: 46 };
-/** How far each gun jumps back with a shot. */
-export const GUN_KICKS: Readonly<Record<GunId, number>> = { pistol: 4, smg: 2.5, shotgun: 8, sniper: 9 };
+const headGeometry = () => boxes([[17, 20, 17, 0, 78, 0]]);
+const visorGeometry = () => boxes([[4, 6, 14, 8, 80, 0]]);
 
 const GUN_BOXES: Readonly<Record<GunId, readonly Box[]>> = {
   pistol: [
@@ -53,7 +51,35 @@ const GUN_BOXES: Readonly<Record<GunId, readonly Box[]>> = {
     [3.5, 7, 3, 0, -5, 0],
   ],
 };
-export const gunGeometry = (weapon: GunId) => boxes(GUN_BOXES[weapon]);
+export const boxGun = (weapon: GunId) => new Mesh(boxes(GUN_BOXES[weapon]), new MeshStandardMaterial({ color: 0x39435c, roughness: 0.5, metalness: 0.4 }));
+
+/** Stands, falls over, and does nothing else. */
+export class BoxFigure {
+  readonly root = new Group();
+
+  constructor(color: number) {
+    const head = new Mesh(headGeometry(), new MeshStandardMaterial({ color: 0xe8c39e }));
+    head.add(new Mesh(visorGeometry(), new MeshStandardMaterial({ color: 0x1b2338 })));
+    this.root.add(new Mesh(bodyGeometry(), new MeshStandardMaterial({ color })), head);
+  }
+  move(): void {
+    this.root.rotation.z = 0;
+    this.root.position.y = 0;
+  }
+  hold(): void {}
+  fall(): void {
+    this.root.rotation.z = Math.PI / 2;
+    this.root.position.y = 9;
+  }
+  dispose(): void {
+    this.root.removeFromParent();
+    this.root.traverse((object) => {
+      if (!(object instanceof Mesh)) return;
+      (object.geometry as BufferGeometry).dispose();
+      (object.material as MeshStandardMaterial).dispose();
+    });
+  }
+}
 
 /** A cross for health, and a box of rounds for ammo. */
 export const healthGeometry = () =>

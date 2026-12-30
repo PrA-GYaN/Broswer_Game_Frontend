@@ -134,7 +134,7 @@ describe("in the room", () => {
       leave: async () => 4000,
     };
     const gameToken = vi.fn(async () => "token");
-    const events = Object.fromEntries(["sent", "received", "joined", "state", "summary", "bulletsStarted", "bulletsEnded", "rtt", "dropped", "reconnected", "left"].map((name) => [name, vi.fn()]));
+    const events = Object.fromEntries(["sent", "received", "joined", "state", "summary", "message", "rtt", "dropped", "reconnected", "left"].map((name) => [name, vi.fn()]));
     const connection = new ArenaConnection(
       { auth: { token: "" }, joinOrCreate: async () => room } as unknown as ConstructorParameters<typeof ArenaConnection>[0],
       { gameToken, renewGameToken: gameToken, findRoom: async () => ({ roomId: "room-1", mode: "ffa" }) },
@@ -174,10 +174,10 @@ describe("in the room", () => {
     const { on, events, connection } = await enter();
     const started = [{ id: 1, shooterId: "foe", weapon: "smg", x: 1, y: 2, angle: 0.5, tick: 100, headStart: 3 }];
     on[BULLET_START_MESSAGE]!(started);
-    expect(events["bulletsStarted"]).toHaveBeenCalledWith(started);
+    expect(events["message"]).toHaveBeenLastCalledWith({ started });
     const ended = [{ id: 1, tick: 104, reason: "hit", x: 120, y: 2, targetId: "me" }];
     on[BULLET_END_MESSAGE]!(ended);
-    expect(events["bulletsEnded"]).toHaveBeenCalledWith(ended);
+    expect(events["message"]).toHaveBeenLastCalledWith({ ended });
     connection.dispose();
   });
 

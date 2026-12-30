@@ -88,19 +88,37 @@ Messages are **never dropped or reordered**, because a lost patch would corrupt 
 
 The netcode is the same idea with a third axis:
 
-- **Prediction (`Predictor3d`)** runs `game-core`'s `stepWithActions3d`, with jumps, ramps, ammo and reloading. Players don't block each other in 3D, so on a steady connection there are no corrections at all. The mouse turns the camera in the same frame, and never waits for a tick.
-- **Bullets (`BulletTracks3d`)** follow `game-core`'s `bulletAt3d`, which has drag and gravity. The client knows the map, so it works out where each path meets a wall and draws nothing beyond. The server lets bullets start at the eye. On screen the player's own start at the gun, and move over to the real path within about 100 ms.
-- There is no `viewTick`, because there is no laser: the server never rewinds in 3D.
+- **The map** is the one that the first state names (`mapId`). A page that doesn't know it is older than the server, and asks for a refresh.
+- **Prediction (`Predictor3d`)** runs `game-core`'s `stepWithActions3d`, with jumps, ramps, ammo, reloading, doors and the scope, which slows its user. Players don't block each other in 3D, so on a steady connection there are no corrections at all. The mouse turns the camera in the same frame, and never waits for a tick.
+- **Doors** come with every state. The player's own use of one is predicted, and it stops them in the same tick. If somebody else closes one in front of them, they learn of it half a round trip later and are put back once. `PositionSmoother` makes that one smooth step, for up to 120 units.
 - Someone who is out keeps looking around from where they fell.
 
-Everything is made in code: models, textures and sounds. All shaders are compiled while the player is still connecting, because compiling one during a match stops the picture.
+### Shots (`ShotTracks3d`)
+
+A shot in 3D is over in the tick it is fired. The server sends one `shots` message per tick, with where each pellet ended, and nothing has to be followed or remembered.
+
+- **The player's own** are drawn in the frame of the click: flash, tracer, sound and the mark on the wall, along the path that `game-core` gives them here. Only the spread is a guess, since the server draws it. When the message comes, the marks move to where the shot really went. A message has no `seq`: as with Classic's bullets it answers the oldest shot without one, and a shot whose input is confirmed without a message was refused, so its marks go.
+- **Hits** are never guessed. A shot at somebody on screen ends there and says nothing. The hit mark, its sound and the damage come with the message. The damage is worked out with `game-core`'s `damageAt`, up to the HP the target had left.
+- **Everyone else's** are drawn at the tick the other players are drawn at, so they leave the gun on screen.
+- Every input carries `viewTick`, as in Classic. The server judges a shot against where the others and the doors were then.
+
+**Recoil.** The server adds the recoil's climb to every shot itself. The camera shows the same climb (`recoilOffset3d`), so the middle of the screen is where the next shot goes, but the `yaw` and `pitch` that are sent are the mouse's alone. The crosshair opens as far as `spreadOf` says.
+
+### What it looks like
+
+The models, materials and the sky are in `apps/web/public/3d`, all of them public domain; its README says where they come from. `loadAssets` fetches them (6 MB) while the player is connecting. If one can't be loaded, or it takes over 25 s, the match goes on with plain colours and simple shapes. All shaders are compiled then, too, because compiling one during a match stops the picture. This happens in the background, so the page can still show that the server refused it. A browser without WebGL 2 is told so before anything is downloaded.
+
+- **What is seen is what stops a shot.** `scenery.ts` turns the boxes of a map into houses, battlements, crates and containers. Each keeps its exact outline. What is added sticks out by 3 units at most, or is out of reach. Tests check this for every map, so a new map needs no scenery of its own.
+- **People** (`operator.ts`) run, aim and fall with the model's own moves. Both hands are put on the gun afterwards, and the body is moved so that the head is where shots hit it.
+- **Light.** The map's shadows are drawn once. `surfaceMaterials.ts` darkens places that see little of the sky. Only guns and gear reflect it, since that is the expensive part.
+- **Speed.** The walls are drawn twice, first only their depth, so that nothing hidden is painted. A computer that still can't draw 50 frames a second gets fewer pixels, down to 60 % each way, and more again when it can.
 
 ## Debug overlay
 
 Two of its numbers are estimates, since the server doesn't send them:
 
 - **Server tick time** is the time between patches divided by the ticks between them. It shows a server that can't keep up, but not how busy a healthy one is.
-- **Rewind of the last shot** applies the server's formula to the client's own RTT. Laser only: bullets are never rewound, they get a head start instead.
+- **Rewind of the last shot** applies the server's formula to the client's own RTT. Classic's laser only: its bullets are never rewound, they get a head start instead.
 
 ## Measured
 
@@ -108,4 +126,4 @@ Two of its numbers are estimates, since the server doesn't send them:
 
 `__tests__/weapons.test.ts` fires every gun for 40 s at `?rtt=150&jitter=30&stall=2`, against a server that runs `game-core`'s own bullets. Over 97 % of the bullet steps between two frames are even.
 
-`__tests__/fps-netcode.test.ts` does the 3D mode: 12 s of running, jumping, ramps and walls at a steady 150 ms need no correction, and with 30 ms jitter fewer than 5 % of the states move the player by more than 1 unit.
+`__tests__/fps-netcode.test.ts` does the 3D mode: 12 s of running, jumping, ramps and walls at a steady 150 ms need no correction, and with 30 ms jitter fewer than 5 % of the states move the player by more than 1 unit. A player who opens and closes a door and walks through needs none either. At `?rtt=150&jitter=30`, over 95 % of the pistol's shots at the body of a running player, as drawn, are hits, with time between the shots for the gun to settle.

@@ -18,7 +18,9 @@ export function LeaderboardTable({ board: { period, entries }, own }: { board: L
       <tbody>
         {entries.map(({ rank, username, name, score }) => (
           <tr key={username} data-self={username === own}>
-            <td>{rank}</td>
+            <td className="place" data-place={rank}>
+              <span>{rank}</span>
+            </td>
             <th scope="row">
               <Link href={`/u/${username}`}>{name}</Link>
               {username === own && " (you)"}

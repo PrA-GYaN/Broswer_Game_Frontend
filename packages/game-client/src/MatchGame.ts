@@ -6,7 +6,7 @@
 import { TICK_MS } from "@pragyan0000/arena-game-core";
 import type { MatchSummary, Weapon } from "@pragyan0000/arena-protocol";
 import type { JoinAccess } from "./access/PlayerAccess.js";
-import { refusalOfJoin } from "./access/refusal.js";
+import { refusalOfJoin, type Refusal } from "./access/refusal.js";
 import { Sounds } from "./audio/Sounds.js";
 import { parseSettings, type ClientSettings } from "./config.js";
 import { ArenaConnection, type JoinTarget, type LeaveReason } from "./net/ArenaConnection.js";
@@ -48,10 +48,10 @@ export interface FrameTime {
   readonly elapsedMs: number;
 }
 
-export abstract class MatchGame<State extends MatchState, Start, End> {
+export abstract class MatchGame<State extends MatchState, Message> {
   readonly sounds = new Sounds();
   readonly settings: ClientSettings;
-  protected readonly connection: ArenaConnection<State, Start, End>;
+  protected readonly connection: ArenaConnection<State, Message>;
   protected readonly ticker = new FixedTicker();
   protected readonly clock = new ServerClock();
   protected readonly rtt = new Ewma();
@@ -78,7 +78,7 @@ export abstract class MatchGame<State extends MatchState, Start, End> {
   #viewedMs = -Infinity;
   #view: GameView = { status: this.#status, match: undefined, debug: undefined };
 
-  constructor(options: GameOptions, wire: Wire<State, Start, End>) {
+  constructor(options: GameOptions, wire: Wire<State, Message>) {
     this.#options = options;
     this.settings = parseSettings(options.search ?? "");
     this.connection = new ArenaConnection(options.serverUrl, options.access, this.settings.latency, wire, {
@@ -90,8 +90,7 @@ export abstract class MatchGame<State extends MatchState, Start, End> {
       },
       state: (snapshot) => this.#onState(snapshot),
       summary: (summary) => (this.summary = summary),
-      bulletsStarted: (bullets) => this.onBulletsStarted(bullets),
-      bulletsEnded: (bullets) => this.onBulletsEnded(bullets),
+      message: (message) => this.onMessage(message),
       rtt: (ms) => this.rtt.add(ms),
       dropped: (deadlineMs) => {
         this.#reconnectDeadlineMs = deadlineMs;
@@ -128,14 +127,18 @@ export abstract class MatchGame<State extends MatchState, Start, End> {
   protected abstract onJoined(selfId: string): void;
   /** Takes in a state. Returns how far the prediction was off. `this.state` is still the one before. */
   protected abstract onSnapshot(snapshot: State, now: number): number;
-  protected abstract onBulletsStarted(bullets: readonly Start[]): void;
-  protected abstract onBulletsEnded(bullets: readonly End[]): void;
+  /** A message that only this mode has. */
+  protected abstract onMessage(message: Message): void;
   protected abstract onReconnected(): void;
   /** Runs the client ticks that are due if `ticking`, and hands everything to the renderer. */
   protected abstract update(time: FrameTime): void;
   /** Undefined before the player has joined. */
   protected abstract viewOf(state: State, now: number): MatchView | undefined;
   protected onLeft(): void {}
+  /** Why this page can't play the match of this state. Undefined if it can. */
+  protected refusalOf(_snapshot: State): Refusal | undefined {
+    return undefined;
+  }
   protected aimView(): AimView | undefined {
     return undefined;
   }
@@ -167,12 +170,15 @@ export abstract class MatchGame<State extends MatchState, Start, End> {
       await Promise.all([this.#startDrawing(), this.connection.join(this.#options.target, this.#options.weapon)]);
     } catch (error) {
       if (this.#stop.signal.aborted) return;
-      this.connection.dispose();
-      const refusal = refusalOfJoin(error);
-      // Only the reason: the error itself may have the address of the connection in it, with the token.
-      console.warn("Could not join the arena:", refusal.reason);
-      this.#setStatus({ kind: "refused", refusal });
+      this.#refuse(refusalOfJoin(error));
     }
+  }
+
+  #refuse(refusal: Refusal): void {
+    this.connection.dispose();
+    // Only the reason: the error itself may have the address of the connection in it, with the token.
+    console.warn("Could not join the arena:", refusal.reason);
+    this.#setStatus({ kind: "refused", refusal });
   }
 
   async #startDrawing(): Promise<void> {
@@ -186,6 +192,9 @@ export abstract class MatchGame<State extends MatchState, Start, End> {
   }
 
   #onState(snapshot: State): void {
+    if (this.#status.kind === "refused") return;
+    const refusal = this.refusalOf(snapshot);
+    if (refusal) return this.#refuse(refusal);
     const now = performance.now();
     this.#stateAtMs = now;
     this.clock.patch(snapshot.serverTick, now);

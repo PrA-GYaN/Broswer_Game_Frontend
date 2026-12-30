@@ -26,6 +26,8 @@ const OTHERS = {
   reloaded: { seconds: 0.07, volume: 0.35, noise: [3400, 1100], tone: [520, 420] },
   wall: { seconds: 0.05, volume: 0.15, noise: [1800, 500] },
   hit: { seconds: 0.1, volume: 0.4, noise: [900, 250], tone: [180, 80] },
+  head: { seconds: 0.18, volume: 0.45, noise: [5200, 1600], tone: [1500, 900] },
+  door: { seconds: 0.35, volume: 0.5, noise: [700, 160], tone: [95, 55] },
   blocked: { seconds: 0.16, volume: 0.25, tone: [900, 1300] },
 } as const satisfies Record<string, Recipe>;
 export type OtherSound = keyof typeof OTHERS;

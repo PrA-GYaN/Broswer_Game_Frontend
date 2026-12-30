@@ -6,7 +6,7 @@ import { useState } from "react";
 import { LeaderboardTable } from "../../components/LeaderboardTable";
 import { LoadProblem, Loading } from "../../components/LoadStatus";
 import { CAN_SIGN_IN, SignInButtons } from "../../components/SignInButtons";
-import { SiteNav } from "../../components/SiteNav";
+import { SiteFooter, SiteHeader } from "../../components/SiteHeader";
 import { MODES, modeName } from "../../lib/modes";
 import { readApi } from "../../lib/read-api";
 import { startSignIn, usePlayer } from "../../lib/sign-in";
@@ -27,40 +27,45 @@ export function Leaderboard({ mode, period, page }: { mode: GameMode; period: Le
   const board = result.status === "loaded" ? result.data : undefined;
   const pages = board ? Math.max(1, Math.ceil(board.total / board.limit)) : undefined;
   return (
-    <main className="page">
-      <h1>Leaderboard</h1>
-      <nav className="tabs" aria-label="Mode">
-        {MODES.map((each) => (
-          <Link key={each} href={addressOf(each, period)} aria-current={each === mode ? "page" : undefined}>
-            {modeName(each)}
-          </Link>
-        ))}
-      </nav>
-      <nav className="tabs" aria-label="Period">
-        {(Object.keys(PERIODS) as LeaderboardPeriod[]).map((each) => (
-          <Link key={each} href={addressOf(mode, each)} aria-current={each === period ? "page" : undefined}>
-            {PERIODS[each]}
-          </Link>
-        ))}
-      </nav>
-      <p className="muted">{ABOUT[period]}</p>
-
-      {player && !player.account && <GuestNote failed={signInFailed} />}
-
-      {result.status === "loading" && <Loading />}
-      {result.status === "failed" && <LoadProblem refusal={result.refusal} onRetry={retry} />}
-      {board && (board.entries.length > 0 ? <LeaderboardTable board={board} own={player?.username} /> : <p>{board.total > 0 ? "There is nobody on this page." : "Nobody is on this leaderboard yet."}</p>)}
-      {pages !== undefined && (pages > 1 || page > 1) && (
-        <nav className="pages" aria-label="Pages">
-          {page > 1 && <Link href={addressOf(mode, period, Math.min(page - 1, pages))}>Previous</Link>}
-          <span>
-            Page {page} of {pages}
-          </span>
-          {page < pages && <Link href={addressOf(mode, period, page + 1)}>Next</Link>}
-        </nav>
-      )}
-      <SiteNav />
-    </main>
+    <>
+      <SiteHeader />
+      <main className="page">
+        <h1>Leaderboard</h1>
+        <div className="tabRow">
+          <nav className="tabs" aria-label="Mode">
+            {MODES.map((each) => (
+              <Link key={each} href={addressOf(each, period)} aria-current={each === mode ? "page" : undefined}>
+                {modeName(each)}
+              </Link>
+            ))}
+          </nav>
+          <nav className="tabs" aria-label="Period">
+            {(Object.keys(PERIODS) as LeaderboardPeriod[]).map((each) => (
+              <Link key={each} href={addressOf(mode, each)} aria-current={each === period ? "page" : undefined}>
+                {PERIODS[each]}
+              </Link>
+            ))}
+          </nav>
+        </div>
+        <p className="muted">{ABOUT[period]}</p>
+  
+        {player && !player.account && <GuestNote failed={signInFailed} />}
+  
+        {result.status === "loading" && <Loading />}
+        {result.status === "failed" && <LoadProblem refusal={result.refusal} onRetry={retry} />}
+        {board && (board.entries.length > 0 ? <LeaderboardTable board={board} own={player?.username} /> : <p className="lead">{board.total > 0 ? "There is nobody on this page." : "Nobody is on this leaderboard yet."}</p>)}
+        {pages !== undefined && (pages > 1 || page > 1) && (
+          <nav className="pages" aria-label="Pages">
+            {page > 1 && <Link href={addressOf(mode, period, Math.min(page - 1, pages))}>Previous</Link>}
+            <span>
+              Page {page} of {pages}
+            </span>
+            {page < pages && <Link href={addressOf(mode, period, page + 1)}>Next</Link>}
+          </nav>
+        )}
+      </main>
+      <SiteFooter />
+    </>
   );
 }
 

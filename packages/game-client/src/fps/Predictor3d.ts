@@ -1,4 +1,4 @@
-import { GUNS_3D, createState3d, stepWithActions3d, type GameState3d, type PlayerInput3d, type PlayerState3d, type Vec3, type World3d } from "@pragyan0000/arena-game-core";
+import { GUNS_3D, createState3d, doorInReach, stepWithActions3d, type DoorState, type GameState3d, type PlayerInput3d, type PlayerState3d, type Vec3, type World3d } from "@pragyan0000/arena-game-core";
 import { Action3d, type Arena3dStateSnapshot, type Input3dMsg } from "@pragyan0000/arena-protocol";
 import { EARLY_ACTION_TICKS, MAX_PENDING } from "../netcode/Predictor.js";
 import { ZERO, minus } from "./vectors.js";
@@ -6,7 +6,8 @@ import { ZERO, minus } from "./vectors.js";
 /**
  * Predicts the player's own character in the 3D mode (F8-T05), as Predictor does in Classic:
  * game-core's own step moves it, with jumps, ramps, ammo and reloading, and every state of
- * the server is the new start for the inputs it hasn't confirmed. HP is never predicted.
+ * the server is the new start for the inputs it hasn't confirmed. A door the player uses is
+ * predicted too (F10-T02), and stops them as the server's would. HP never is.
  */
 export class Predictor3d {
   readonly #world: World3d;
@@ -31,6 +32,17 @@ export class Predictor3d {
     return this.#state?.tick ?? 0;
   }
 
+  /** In the order of the map's list. */
+  get doors(): readonly DoorState[] {
+    return this.#state?.doors ?? [];
+  }
+
+  /** The door whose switch the player can use now, as its place in the map's list. */
+  get doorInReach(): number | undefined {
+    const { self } = this;
+    return this.#playing && self?.alive ? doorInReach(this.#world, self) : undefined;
+  }
+
   get pendingCount(): number {
     return this.#pending.length;
   }
@@ -47,12 +59,13 @@ export class Predictor3d {
     const before = this.self;
     this.#playing = snapshot.phase === "playing";
     this.#state = {
-      ...createState3d(0), // the seed doesn't matter: only the server draws random numbers and fires bullets
+      ...createState3d(0), // the seed doesn't matter: only the server draws random numbers
       tick: snapshot.serverTick,
       // Sorted by id, as on the server. `airDebt` is only for players whose inputs don't come, and the server doesn't send it.
       players: Object.entries(snapshot.players)
         .map(([id, { lastProcessedSeq: _seq, name: _name, bot: _bot, ...player }]) => ({ id, ...player, airDebt: 0 }))
         .sort((a, b) => (a.id < b.id ? -1 : 1)),
+      doors: this.#world.map.doors.map(({ id }) => snapshot.doors[id] ?? { open: true, changedAt: 0 }),
     };
     const confirmed = snapshot.players[this.selfId]?.lastProcessedSeq ?? 0;
     this.#pending = this.#pending.filter(({ seq }) => seq > confirmed);
@@ -75,6 +88,8 @@ export class Predictor3d {
     let mask: number = Action3d.JUMP;
     if (this.tick + 1 + EARLY_ACTION_TICKS >= Math.max(self.fireReadyAt, self.reloadUntil)) mask |= Action3d.FIRE;
     if (self.ammo < GUNS_3D[self.weapon].magazine && self.reloadUntil === 0) mask |= Action3d.RELOAD;
+    if (GUNS_3D[self.weapon].scope) mask |= Action3d.SCOPE;
+    if (this.doorInReach !== undefined) mask |= Action3d.USE;
     return actions & mask;
   }
 

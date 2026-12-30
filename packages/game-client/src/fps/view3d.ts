@@ -1,10 +1,10 @@
-import { GUNS_3D, MAX_HP, isOutsideZone3d, type PlayerState3d } from "@pragyan0000/arena-game-core";
+import { GUNS_3D, MAX_HP, isOutsideZone3d, map3dById, type PlayerState3d } from "@pragyan0000/arena-game-core";
 import type { Arena3dStateSnapshot, MatchSummary } from "@pragyan0000/arena-protocol";
 import { ability, ammoOf, viewMatchWith, type MatchView } from "../view.js";
 
 /** viewMatch for the 3D mode. The arguments mean the same. */
 export function viewMatch3d(state: Arena3dStateSnapshot, tick: number, selfId: string, self: PlayerState3d | undefined, predictedTick: number, summary?: MatchSummary): MatchView {
-  return viewMatchWith(
+  const view = viewMatchWith(
     self && {
       hp: self.hp,
       maxHp: MAX_HP,
@@ -22,4 +22,5 @@ export function viewMatch3d(state: Arena3dStateSnapshot, tick: number, selfId: s
     selfId,
     summary,
   );
+  return { ...view, mapName: map3dById(state.mapId)?.name };
 }
