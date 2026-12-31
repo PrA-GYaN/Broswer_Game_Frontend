@@ -1,6 +1,6 @@
 /** The guns as models, with the places where hands go. Everything looks along +x from the hand on the grip. */
 import type { GunId, Vec3 } from "@pragyan0000/arena-game-core";
-import type { Mesh} from "three";
+import type { Material, Mesh } from "three";
 import { type Group, MeshStandardMaterial, type Object3D } from "three";
 import { type Assets3d, materialsOf, meshesOf } from "./assets.js";
 import { boxGun } from "./models.js";
@@ -26,6 +26,22 @@ export const GUN_KICKS: Readonly<Record<GunId, number>> = { pistol: 2.6, smg: 1.
 export function gunModel(assets: Assets3d, weapon: GunId): Object3D {
   const model = assets.guns.get(weapon);
   return model ? model.clone() : boxGun(weapon);
+}
+
+/**
+ * A gun for the player's own hands, with materials of its own. They are drawn in other light than the
+ * guns in the world, and Three.js would prepare a shared material for the one and the other in every frame.
+ */
+export function ownGunModel(assets: Assets3d, weapon: GunId): Object3D {
+  const model = gunModel(assets, weapon);
+  const copies = new Map<Material, Material>();
+  const copyOf = (material: Material) => {
+    const copy = copies.get(material) ?? material.clone();
+    copies.set(material, copy);
+    return copy;
+  };
+  for (const mesh of meshesOf(model)) mesh.material = Array.isArray(mesh.material) ? mesh.material.map(copyOf) : copyOf(mesh.material);
+  return model;
 }
 
 /** Models without a texture are plain colours of one roughness. Real guns are steel here and polymer there. */

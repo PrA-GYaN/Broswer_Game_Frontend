@@ -67,7 +67,12 @@ class Rig {
     this.model.traverse((object) => {
       if (object instanceof SkinnedMesh) this.skins.push(object);
     });
-    for (const skin of this.skins) skin.frustumCulled = false;
+    const [{ skeleton }] = this.skins as [SkinnedMesh];
+    for (const skin of this.skins) {
+      skin.frustumCulled = false;
+      // The parts of the model hang on the same bones. The copy has them once for each part, and they would be worked out as often.
+      skin.bind(skeleton, skin.bindMatrix);
+    }
     this.right = this.#arm("R");
     this.left = this.#arm("L");
     this.head = this.#bone("Head");
@@ -112,10 +117,10 @@ class Rig {
   }
   #arm = (side: "L" | "R"): Arm => ({ upper: this.#bone(`UpperArm${side}`), lower: this.#bone(`LowerArm${side}`), wrist: this.#bone(`Wrist${side}`) });
 
-  /** Puts both hands on the gun, wherever it is. The world matrices of all bones must be up to date. */
+  /** Puts both hands on the gun, wherever it is. */
   hold(gun: Object3D, weapon: GunId): void {
-    gun.updateWorldMatrix(true, false);
-    gun.getWorldQuaternion(temp.gun);
+    for (const object of [gun, this.right.wrist, this.left.wrist]) object.updateWorldMatrix(true, false);
+    worldTurnOf(gun, temp.gun);
     const { support, long } = GUN_SHAPES[weapon];
     const ahead = temp.ahead.set(1, 0, 0).applyQuaternion(temp.gun);
     // The gun looks along +x, and the model along +z.
@@ -164,12 +169,18 @@ const FORWARD = new Vector3(0, 0, 1);
 const UPWARD = new Vector3(0, 1, 0);
 const vectors = () => new Vector3();
 const temp = {
-  gun: new Quaternion(), turn: new Quaternion(), hold: new Quaternion(), roll: new Quaternion(), tilt: new Quaternion(), parent: new Quaternion(), swing: new Quaternion(),
+  gun: new Quaternion(), turn: new Quaternion(), hold: new Quaternion(), roll: new Quaternion(), tilt: new Quaternion(), parent: new Quaternion(), swing: new Quaternion(), world: new Quaternion(),
   ahead: vectors(), down: vectors(), side: vectors(), wrist: vectors(), pole: vectors(),
-  shoulder: vectors(), elbow: vectors(), hand: vectors(), way: vectors(), bend: vectors(), from: vectors(), to: vectors(),
+  shoulder: vectors(), elbow: vectors(), hand: vectors(), way: vectors(), bend: vectors(), from: vectors(), to: vectors(), place: vectors(), size: vectors(),
 } as const;
 
-/** Bends an arm so that its wrist gets to `target`, with the elbow towards `pole`. */
+/*
+ * A bone's world matrix is only worked out where the next step needs it. Three.js brings all of
+ * them up to date afterwards, before it draws. With every turn it would do the fingers, too:
+ * that was a quarter of the time of a whole frame.
+ */
+
+/** Bends an arm so that its wrist gets to `target`, with the elbow towards `pole`. Its bones must be up to date. */
 function reach({ upper, lower, wrist }: Arm, target: Vector3, turned: Quaternion, pole: Vector3): void {
   const { shoulder, elbow, hand, way, bend } = temp;
   shoulder.setFromMatrixPosition(upper.matrixWorld);
@@ -184,11 +195,11 @@ function reach({ upper, lower, wrist }: Arm, target: Vector3, turned: Quaternion
   const aside = Math.sqrt(Math.max(0, a * a - along * along));
   const bent = temp.to.copy(shoulder).addScaledVector(way, along).addScaledVector(bend, aside);
   swing(upper, temp.from.subVectors(elbow, shoulder), bent.sub(shoulder));
+  for (const bone of [lower, wrist]) bone.updateWorldMatrix(false, false);
   hand.setFromMatrixPosition(wrist.matrixWorld);
   elbow.setFromMatrixPosition(lower.matrixWorld);
   swing(lower, temp.from.subVectors(hand, elbow), temp.to.copy(shoulder).addScaledVector(way, distance).sub(elbow));
-  wrist.quaternion.copy(wrist.parent!.getWorldQuaternion(temp.parent).invert().multiply(turned));
-  wrist.updateMatrixWorld(true);
+  wrist.quaternion.copy(worldTurnOf(wrist.parent!, temp.parent).invert().multiply(turned));
 }
 
 /** How far a shoulder comes forward behind a long gun, in radians. */
@@ -196,17 +207,25 @@ const LEAN = 0.62;
 
 /** Turns a bone around an axis of the world. */
 function turn(bone: Bone, axis: Vector3, angle: number): void {
-  const world = bone.getWorldQuaternion(new Quaternion()).premultiply(temp.swing.setFromAxisAngle(axis, angle));
-  bone.quaternion.copy(bone.parent!.getWorldQuaternion(temp.parent).invert().multiply(world));
-  bone.updateMatrixWorld(true);
+  turnInWorld(bone, temp.swing.setFromAxisAngle(axis, angle));
 }
 
 /** Turns a bone, in the world, by as much as `from` is away from `to`. */
 function swing(bone: Bone, from: Vector3, to: Vector3): void {
-  const turn = temp.swing.setFromUnitVectors(from.normalize(), to.normalize());
-  const world = bone.getWorldQuaternion(new Quaternion()).premultiply(turn);
-  bone.quaternion.copy(bone.parent!.getWorldQuaternion(temp.parent).invert().multiply(world));
-  bone.updateMatrixWorld(true);
+  turnInWorld(bone, temp.swing.setFromUnitVectors(from.normalize(), to.normalize()));
+}
+
+/** The bone and its parent must be up to date. Afterwards the bone is, and what hangs on it isn't. */
+function turnInWorld(bone: Bone, by: Quaternion): void {
+  const turned = worldTurnOf(bone, temp.world).premultiply(by);
+  bone.quaternion.copy(worldTurnOf(bone.parent!, temp.parent).invert().multiply(turned));
+  bone.updateWorldMatrix(false, false);
+}
+
+/** How an object that is up to date is turned in the world. */
+function worldTurnOf(object: Object3D, into: Quaternion): Quaternion {
+  object.matrixWorld.decompose(temp.place, into, temp.size);
+  return into;
 }
 
 /** Their clothes in their colour, and what they wear over them in dark grey. */
@@ -280,7 +299,7 @@ export class OperatorFigure {
     this.#death.clampWhenFinished = true;
   }
 
-  /** `ahead` and `aside` are how fast they move, in units a second, seen from where they look. */
+  /** The world matrices of everything above `root` must be up to date. `ahead` and `aside` are how fast they move, in units a second, seen from where they look. */
   move(ahead: number, aside: number, pitch: number, isLong: boolean, elapsedS: number): void {
     if (this.#isDown) {
       this.#isDown = false;
@@ -300,23 +319,22 @@ export class OperatorFigure {
     for (const [move, action] of this.#actions) {
       const target = move === "Idle_Gun_Pointing" ? wanted[move] : wanted[move] * Math.min(1, speed * 1.6);
       this.#weights[move] += (target - this.#weights[move]) * step;
-      action.setEffectiveWeight(this.#weights[move]).setEffectiveTimeScale(move === "Idle_Gun_Pointing" ? 1 : 0.7 + 0.5 * speed);
+      // Nobody sees the last hundredth, and a clip without any weight costs nothing.
+      action.setEffectiveWeight(this.#weights[move] < 0.01 ? 0 : this.#weights[move]).setEffectiveTimeScale(move === "Idle_Gun_Pointing" ? 1 : 0.7 + 0.5 * speed);
     }
     this.#mixer.update(elapsedS);
     const { model, head, chest } = this.#rig;
     model.position.set(0, 0, 0);
-    this.root.updateMatrixWorld(true);
+    chest.updateWorldMatrix(true, false);
     // With a long gun the other shoulder comes forward, and the eyes stay ahead. They bend with the aim, too.
     const [across, upwards] = [new Vector3(0, 0, 1).transformDirection(this.root.matrixWorld), UPWARD];
     turn(chest, across, pitch * 0.35);
-    if (isLong) {
-      turn(chest, upwards, -LEAN);
-      turn(head, upwards, LEAN);
-    }
+    if (isLong) turn(chest, upwards, -LEAN);
+    head.updateWorldMatrix(true, false);
+    if (isLong) turn(head, upwards, LEAN);
     // Where the head is hit is straight above the feet, at any moment of a stride.
-    const top = this.root.worldToLocal(head.getWorldPosition(new Vector3()));
+    const top = this.root.worldToLocal(new Vector3().setFromMatrixPosition(head.matrixWorld));
     model.position.set(-top.x + HEAD_RADIUS * 0.1, 0, -top.z);
-    this.root.updateMatrixWorld(true);
   }
 
   hold(gun: Object3D, weapon: GunId): void {
@@ -366,7 +384,7 @@ export class OwnArms {
   hold(gun: Object3D, weapon: GunId): void {
     const { chest } = this.#rig;
     chest.quaternion.copy(this.#straight);
-    this.root.updateMatrixWorld(true);
+    chest.updateWorldMatrix(true, false);
     if (GUN_SHAPES[weapon].long) turn(chest, UPWARD, -LEAN);
     this.#rig.hold(gun, weapon);
   }

@@ -15,6 +15,7 @@ import { CLASSIC_WIRE, type BulletsMessage } from "./net/wire.js";
 import { DISTANT } from "./audio/Sounds.js";
 import { BulletTracks } from "./netcode/BulletTracks.js";
 import { CorrectionSmoother } from "./netcode/CorrectionSmoother.js";
+import { Glide } from "./netcode/Glide.js";
 import { Predictor } from "./netcode/Predictor.js";
 import { SnapshotBuffer, lerp } from "./netcode/SnapshotBuffer.js";
 import { estimateRewindTicks, laserLength, shotsBetween, type RemoteShot } from "./netcode/shots.js";
@@ -33,6 +34,7 @@ interface OwnShot {
 export class Game extends MatchGame<ArenaStateSnapshot, BulletsMessage> {
   protected override readonly buffer = new SnapshotBuffer();
   readonly #smoother = new CorrectionSmoother();
+  readonly #glide = { x: new Glide(), y: new Glide() };
   #renderer: Renderer | undefined;
   #controls: Controls | undefined;
   #predictor: Predictor | undefined;
@@ -91,7 +93,7 @@ export class Game extends MatchGame<ArenaStateSnapshot, BulletsMessage> {
   protected override update({ now, elapsedMs }: FrameTime): void {
     this.#smoother.fade(elapsedMs);
     const shots = this.ticking ? this.#runTicks(now) : [];
-    if (this.state && this.#predictor) this.#draw(this.state, this.#predictor, shots, now);
+    if (this.state && this.#predictor) this.#draw(this.state, this.#predictor, shots, now, elapsedMs);
   }
 
   protected override viewOf(state: ArenaStateSnapshot, now: number): MatchView | undefined {
@@ -149,11 +151,11 @@ export class Game extends MatchGame<ArenaStateSnapshot, BulletsMessage> {
     return { ...now, x: lerp(now.x, next.x, alpha), y: lerp(now.y, next.y, alpha) };
   }
 
-  #draw(state: ArenaStateSnapshot, predictor: Predictor, shots: readonly OwnShot[], now: number): void {
+  #draw(state: ArenaStateSnapshot, predictor: Predictor, shots: readonly OwnShot[], now: number, elapsedMs: number): void {
     const renderer = this.#renderer!;
     const { selfId } = predictor;
 
-    const remoteTick = this.remoteTickAt(now);
+    const { remoteTick } = this;
     const others = this.buffer.sample(remoteTick);
     this.#drawnTick = others.tick;
     const players: Record<string, DrawnPlayer> = {};
@@ -166,8 +168,8 @@ export class Game extends MatchGame<ArenaStateSnapshot, BulletsMessage> {
     this.#drawnControls = this.#controls!.state.peek();
     const own = this.#predictedPosition(predictor, this.#drawnControls);
     if (own) {
-      const x = own.x + this.#smoother.x;
-      const y = own.y + this.#smoother.y;
+      const x = this.#glide.x.follow(own.x + this.#smoother.x, elapsedMs);
+      const y = this.#glide.y.follow(own.y + this.#smoother.y, elapsedMs);
       const pointer = this.#controls!.pointer;
       if (pointer) {
         const target = renderer.toWorld(pointer);
@@ -177,7 +179,7 @@ export class Game extends MatchGame<ArenaStateSnapshot, BulletsMessage> {
       players[selfId] = { name: "You", x, y, aim, hp: own.hp, alive: own.alive, shielded: isShielded(own, predictor.tick), dashing: own.dashTicksLeft > 0, weapon: own.weapon };
     }
 
-    renderer.drawZone(state.zone);
+    renderer.drawZone(state.zone, now);
     renderer.drawPickups(state.pickups, now);
     renderer.drawPlayers(players, selfId, now);
     for (const shot of shots) this.#fireOwn(players, selfId, shot, now);

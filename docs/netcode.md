@@ -8,7 +8,7 @@ The server decides everything: positions, HP, cooldowns, scores. The client send
                      ▼                                        │ ArenaState, 20 Hz
               predict with game-core ◄── reconcile ◄──────────┤
                      │                                        ▼
-                     ▼                              snapshot buffer (120 ms)
+                     ▼                              snapshot buffer (120 to 200 ms)
               own character: now                    everyone else: the past
 ```
 
@@ -19,6 +19,10 @@ An accumulator turns display frames into exactly 30 client ticks a second, whate
 The ticks stop when no state has arrived for 500 ms. The network has stalled then, and everything sent meanwhile would arrive at once: useless, because the server applies at most 6 late inputs, and dangerous, because it kicks a player for more than 60 messages in a second.
 
 A key tapped between two ticks still counts. An action that is clearly on cooldown is not sent; from 3 ticks before it is ready it is, since the server may apply the input slightly later than predicted.
+
+## The time of a frame (`MatchGame`)
+
+Everything on screen moves by the time the browser gives each frame (the argument of `requestAnimationFrame`), which is as even as the display. `performance.now()` in the callback is not: the callback can run 10 ms late when something else is busy, and each step would be too long or too short by that much.
 
 ## Prediction and reconciliation (`Predictor`)
 
@@ -34,7 +38,9 @@ If client and server agree, nothing visible happens. The tick of the simulation 
 - Damage is never predicted.
 - Outside the `playing` phase the server confirms inputs without applying them, so nothing is predicted.
 
-**Drawing.** Between ticks the character is drawn part of the way to where the held keys lead, so it moves in the first frame after a key press. Corrections move the simulated position at once, while the drawn one follows within about 100 ms (`CorrectionSmoother`). A correction of more than one player's width (40 units) is shown immediately.
+**Drawing.** Between ticks the character is drawn part of the way to where the held keys lead, so it moves in the first frame after a key press. Corrections move the simulated position at once, while the drawn one follows within about 100 ms (`CorrectionSmoother`). A correction of more than one player's width (40 units) is shown immediately. In 3D the same is done when the mouse turns somebody who runs.
+
+**Soft starts and stops (`Glide`).** In the game a player has their full speed from one tick to the next, and the whole picture would jerk with every key. So the drawn place follows the real one as if on a spring. Whoever stands still or runs straight on is drawn exactly where they are. For about a tenth of a second after a start or a stop they are at most 5 units behind, and 10 after turning back, which is no more than a tick's way. The mouse isn't softened: it turns the camera in the same frame.
 
 ## The server's clock (`ServerClock`)
 
@@ -42,11 +48,17 @@ The estimate is the latest `serverTick` plus the time since it arrived. Used dir
 
 ## Interpolation (`SnapshotBuffer`)
 
-Other players are drawn at `estimated server tick − 120 ms`, between the two snapshots around that moment. If there is no newer snapshot, they go on in a straight line for 1 tick and then stop. The debug overlay counts these underruns.
+Other players are drawn at `estimated server tick − 120 ms`, between the two snapshots around that moment. If there is no newer snapshot, they go on in a straight line for 1 tick at most. The debug overlay counts these underruns.
 
-Every input carries `viewTick`, the tick at which the others were on screen, rounded to a whole number. The server uses it to judge a shot against what the shooter saw. The server caps this at 300 ms, so above about 180 ms RTT a shot has to lead its target.
+**Nobody stops dead (`Playback`).** The tick that is drawn follows the one that should be, but never jumps to it. When the snapshots run out, time for the others slows down until it stands still, and afterwards it runs up to 2.5 times as fast until it has caught up. So everybody hurries along the way they really took, where they would otherwise stop and be somewhere else in the next frame. Their shots and doors are drawn at the same tick, and `viewTick` is this one as well, so the server still judges what the shooter saw.
 
-`?interp=` changes the delay only here. The server's cap assumes its own `INTERP_DELAY` of 120 ms.
+**Rounded corners.** Everyone is drawn in the middle of where they are from 1.5 ticks before the drawn moment to 1.5 ticks after it, and turns as softly. Somebody who runs straight on is exactly where they were then. At a corner they are at most 4 units off, or 8 where they turn back; a head measures 24.
+
+**The delay adapts (`InterpDelay`).** 120 ms is enough for a server that sends evenly. One with little CPU, as on Render's free plan, sends some states late, and everybody would stop and jump each time. So the client notes how long a delay each state of the last 10 s would have needed, leaves out the worst two, and moves the delay there slowly, up to 200 ms. The debug overlay shows it.
+
+Every input carries `viewTick`, the tick at which the others were on screen, rounded to a whole number. The server uses it to judge a shot against what the shooter saw. The server caps this at 300 ms, so above about 180 ms RTT a shot has to lead its target, or above about 100 ms while the delay is at its longest. It also caps it at the RTT plus 187 ms, so at the longest delay a shot can be judged up to 13 ms late.
+
+`?interp=` changes the delay only here, and it then stays the same. The server's cap assumes its own `INTERP_DELAY` of 120 ms.
 
 ## Shots
 
@@ -93,6 +105,8 @@ The netcode is the same idea with a third axis:
 - **Doors** come with every state. The player's own use of one is predicted, and it stops them in the same tick. If somebody else closes one in front of them, they learn of it half a round trip later and are put back once. `PositionSmoother` makes that one smooth step, for up to 120 units.
 - Someone who is out keeps looking around from where they fell.
 
+In both modes the zone shrinks a few times in a match, from one tick to the next. Its edge is drawn closing in for 0.7 s (`ZoneEdge`), and the warning to somebody outside doesn't wait for that.
+
 ### Shots (`ShotTracks3d`)
 
 A shot in 3D is over in the tick it is fired. The server sends one `shots` message per tick, with where each pellet ended, and nothing has to be followed or remembered.
@@ -106,12 +120,13 @@ A shot in 3D is over in the tick it is fired. The server sends one `shots` messa
 
 ### What it looks like
 
-The models, materials and the sky are in `apps/web/public/3d`, all of them public domain; its README says where they come from. `loadAssets` fetches them (6 MB) while the player is connecting. If one can't be loaded, or it takes over 25 s, the match goes on with plain colours and simple shapes. All shaders are compiled then, too, because compiling one during a match stops the picture. This happens in the background, so the page can still show that the server refused it. A browser without WebGL 2 is told so before anything is downloaded.
+The models, materials and the sky are in `apps/web/public/3d`, all of them public domain; its README says where they come from. `loadAssets` fetches them (6 MB) while the player is connecting. If one can't be loaded, or it takes over 25 s, the match goes on with plain colours and simple shapes. All shaders are compiled then, too, and everything is drawn once, because the first gun or flash of a match would stop the picture otherwise. This happens in the background, so the page can still show that the server refused it. A browser without WebGL 2 is told so before anything is downloaded.
 
 - **What is seen is what stops a shot.** `scenery.ts` turns the boxes of a map into houses, battlements, crates and containers. Each keeps its exact outline. What is added sticks out by 3 units at most, or is out of reach. Tests check this for every map, so a new map needs no scenery of its own.
 - **People** (`operator.ts`) run, aim and fall with the model's own moves. Both hands are put on the gun afterwards, and the body is moved so that the head is where shots hit it.
 - **Light.** The map's shadows are drawn once. `surfaceMaterials.ts` darkens places that see little of the sky. Only guns and gear reflect it, since that is the expensive part.
-- **Speed.** The walls are drawn twice, first only their depth, so that nothing hidden is painted. A computer that still can't draw 50 frames a second gets fewer pixels, down to 60 % each way, and more again when it can.
+- **Speed.** The walls are drawn twice, first only their depth, so that nothing hidden is painted. Whoever is out of view isn't posed, and Three.js doesn't work out their parts either (`HideableGroup`). It only does so for the bones that a pose needs next.
+- **Fewer pixels.** A computer that is late with more than 3 of 30 frames gets fewer pixels, down to 60 % each way, and more again when it can (`Sharpness`). Frames on which the page itself has worked for long don't count, since fewer pixels wouldn't help them. The canvas keeps its size: only a corner of it is drawn, and the browser enlarges that. Every change of the size would stop the page for 20 to 60 ms.
 
 ## Debug overlay
 

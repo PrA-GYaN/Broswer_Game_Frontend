@@ -17,6 +17,7 @@ import {
   Color,
   DirectionalLight,
   Fog,
+  Frustum,
   Group,
   HemisphereLight,
   InstancedMesh,
@@ -31,6 +32,7 @@ import {
   Quaternion,
   RingGeometry,
   Scene,
+  Sphere,
   SphereGeometry,
   Sprite,
   SpriteMaterial,
@@ -39,15 +41,19 @@ import {
   WebGLRenderer,
 } from "three";
 import type { ArenaRenderer } from "../render/ArenaRenderer.js";
+import { HostSize } from "../render/HostSize.js";
+import { ZoneEdge } from "../render/ZoneEdge.js";
 import { COLORS, colorOf } from "../render/colors.js";
 import { BULLET_LOOKS } from "../render/weapons.js";
 import { MAX_MARKS, type DrawnShot, type Mark } from "./ShotTracks3d.js";
 import { type Assets3d, loadAssets, meshesOf } from "./assets.js";
+import { Sharpness } from "./Sharpness.js";
 import { ZONE_COLORS, dustPicture, flash, holePicture, softShadow, zoneWall } from "./effects.js";
-import { GUN_KICKS, GUN_SHAPES, finishGuns, gunModel } from "./guns.js";
+import { GUN_KICKS, GUN_SHAPES, finishGuns, gunModel, ownGunModel } from "./guns.js";
 import type { Look } from "./look.js";
 import { SURFACES, mapGeometries, solidGeometry, type Surface } from "./mapGeometry.js";
 import { lookOf, type MapLook } from "./mapLooks.js";
+import { HideableGroup } from "./HideableGroup.js";
 import { BoxFigure, ammoGeometry, healthGeometry, nameLabel } from "./models.js";
 import { OperatorFigure, OwnArms } from "./operator.js";
 import { lampPlaces } from "./scenery.js";
@@ -58,12 +64,6 @@ import { directionOf, lengthOf, minus, plus, times } from "./vectors.js";
 /** A 4K or phone screen would otherwise have to draw 4 to 9 times as many pixels. */
 const MAX_PIXEL_RATIO = 1.5;
 const SHADOW_MAP_SIZE = 4096;
-/** A slow computer draws fewer pixels, and never less than this part of them each way. */
-const LEAST_SHARPNESS = 0.6;
-/** The mean time of a frame above which it draws fewer. 60 a second are 16.7. */
-const TOO_SLOW_MS = 19.5;
-/** A mean is taken over as many frames. */
-const FRAMES_WATCHED = 45;
 
 /** Up and down, in degrees. On a 16:9 screen that is about 97° from left to right. */
 export const FIELD_OF_VIEW = 65;
@@ -125,8 +125,11 @@ export interface OwnGun {
   readonly reload: number | undefined;
 }
 
+/** That of the last match, on the same computer: the next one needn't find out again. */
+let lastSharpness = 1;
+
 export class Renderer3d implements ArenaRenderer {
-  readonly #host: HTMLElement;
+  readonly #room: HostSize;
   readonly #webgl: WebGLRenderer;
   readonly #scene = new Scene();
   readonly #camera = new PerspectiveCamera(FIELD_OF_VIEW, 1, NEAR, FAR);
@@ -152,18 +155,21 @@ export class Renderer3d implements ArenaRenderer {
   readonly #hand = new Group();
   readonly #handFlash = flash();
   #arms: OwnArms | undefined;
-  #handGun: Object3D | undefined;
+  readonly #handGuns = new Map<GunId, Object3D>();
   #handWeapon: GunId | undefined;
   /** How far the gun lags behind the view, and how far into a step the player is. */
   #sway = { yaw: 0, pitch: 0, step: 0, walking: 0, lastMs: 0 };
   #view: View | undefined;
   #lastView: View | undefined;
+  /** What the camera can see. */
+  readonly #inView = new Frustum();
   #ownShotAt = -Infinity;
 
   readonly #players = new Map<string, PlayerModel>();
   readonly #pickups = new Map<string, PickupModel>();
   readonly #zone = zoneWall(ZONE_COLORS.now, 0.42);
   readonly #nextZone = zoneWall(ZONE_COLORS.next, 0.5);
+  readonly #zoneEdge = new ZoneEdge();
   readonly #tracers = new InstancedMesh(new BoxGeometry(1, 1, 1), new MeshBasicMaterial({ color: new Color(COLORS.bullet).multiplyScalar(1.6), toneMapped: false }), MAX_TRACERS);
   #flying: Array<{ readonly from: Vec3; readonly to: Vec3; readonly width: number; readonly startMs: number }> = [];
   readonly #marks = new InstancedMesh(
@@ -175,21 +181,26 @@ export class Renderer3d implements ArenaRenderer {
   readonly #dust = dustPicture();
   #puffs: Array<{ readonly sprite: Sprite; readonly size: number; readonly rises: number; readonly startMs: number }> = [];
   #size = "";
-  /** The part of the pixels each way that this computer can draw in time. */
-  #sharpness = 1;
-  #frames = { count: 0, sumMs: 0, lastMs: 0, calm: 0 };
+  /** The part of the canvas, each way, that is drawn. */
+  #drawnPart = 0;
+  readonly #sharpness = new Sharpness(lastSharpness);
+  /** When the work on this frame began, and how long that on the last one took. */
+  #startedMs = 0;
+  #busyMs = 0;
 
   /** Rejects if the browser has no WebGL 2, before anything is downloaded. The page keeps running meanwhile. */
   static async open(host: HTMLElement): Promise<Renderer3d> {
     const webgl = new WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
     const renderer = new Renderer3d(host, webgl, await loadAssets());
     await renderer.#warmUp();
+    // What isn't drawn of the canvas is outside of its place.
+    host.style.overflow = "hidden";
     host.appendChild(renderer.canvas);
     return renderer;
   }
 
   private constructor(host: HTMLElement, webgl: WebGLRenderer, assets: Assets3d) {
-    this.#host = host;
+    this.#room = new HostSize(host);
     this.#assets = assets;
     this.#webgl = webgl;
     this.#webgl.toneMapping = ACESFilmicToneMapping;
@@ -227,6 +238,8 @@ export class Renderer3d implements ArenaRenderer {
       this.#handScene.add(this.#arms.root);
     }
     this.#webgl.autoClear = false;
+    // It stays where it is. Otherwise Three.js would work out every place in it again in every frame.
+    this.#scene.matrixAutoUpdate = false;
     this.#lightFrom(0xe9dcc6, 0xe9e2d6);
   }
 
@@ -235,17 +248,40 @@ export class Renderer3d implements ArenaRenderer {
   }
 
   layout(): void {
-    const { clientWidth: width, clientHeight: height } = this.#host;
-    const ratio = Math.min(MAX_PIXEL_RATIO, window.devicePixelRatio || 1) * this.#sharpness;
+    this.#startedMs = performance.now();
+    const { width, height } = this.#room;
+    if (width === 0 || height === 0) return;
+    const ratio = Math.min(MAX_PIXEL_RATIO, window.devicePixelRatio || 1);
     const size = `${width},${height},${ratio}`;
-    if (size === this.#size || width === 0 || height === 0) return;
-    this.#size = size;
-    this.#webgl.setPixelRatio(ratio);
-    this.#webgl.setSize(width, height);
-    for (const camera of [this.#camera, this.#handCamera]) {
-      camera.aspect = width / height;
-      camera.updateProjectionMatrix();
+    if (size !== this.#size) {
+      this.#size = size;
+      this.#drawnPart = 0;
+      this.#webgl.setDrawingBufferSize(width, height, ratio);
+      Object.assign(this.canvas.style, { width: `${width}px`, height: `${height}px` });
+      for (const camera of [this.#camera, this.#handCamera]) {
+        camera.aspect = width / height;
+        camera.updateProjectionMatrix();
+      }
     }
+    if (this.#sharpness.value !== this.#drawnPart) this.#drawPart(this.#sharpness.value);
+  }
+
+  /**
+   * Draws only a corner of the canvas, and has the page show it as large as all of it. With a
+   * smaller canvas the picture would look the same, but all its buffers would be made anew, and
+   * that stops the page for 20 to 60 ms on a slow computer: a jerk with every change.
+   */
+  #drawPart(part: number): void {
+    this.#drawnPart = part;
+    const { canvas } = this;
+    const ratio = this.#webgl.getPixelRatio();
+    const [width, height] = [Math.round(canvas.width * part), Math.round(canvas.height * part)];
+    // A pixel more on each side than is shown. The browser mixes neighbours when it enlarges the picture, and would draw a line at two edges.
+    const more = part < 1 ? 1 : 0;
+    this.#webgl.setViewport(-more / ratio, -more / ratio, (width + 2 * more) / ratio, (height + 2 * more) / ratio);
+    // WebGL counts from the bottom left.
+    canvas.style.transformOrigin = "0 100%";
+    canvas.style.transform = part < 1 ? `scale(${canvas.width / width}, ${canvas.height / height})` : "";
   }
 
   /** Puts up the map the match is played on. Does nothing if it is there already. */
@@ -273,6 +309,9 @@ export class Renderer3d implements ArenaRenderer {
       this.#ground.add(outline);
     }
     this.#hangLamps(map, look);
+    // Nothing of the map moves, so its places are worked out once and not in every frame.
+    this.#ground.updateMatrixWorld(true);
+    this.#ground.traverse((object) => (object.matrixAutoUpdate = false));
     this.#doors = map.doors.map((door) => new DoorModel(door, this.#doorMetal));
     for (const { root } of this.#doors) this.#scene.add(root);
     if (!this.#assets.sky) paintSky(this.#sky, look.sky);
@@ -343,15 +382,23 @@ export class Renderer3d implements ArenaRenderer {
     // A Three.js camera looks along -z, and turns the other way round.
     this.#camera.rotation.set(pitch, -yaw - Math.PI / 2, 0);
     this.#sky.position.copy(this.#camera.position);
+    this.#camera.updateMatrixWorld();
+    this.#inView.setFromProjectionMatrix(scratch.matrix.multiplyMatrices(this.#camera.projectionMatrix, this.#camera.matrixWorldInverse));
   }
 
   /**
-   * Compiles every shader while the player is still connecting: the first gun, pickup or
-   * impact in a match would stop the picture otherwise. The samples stay in the scene,
-   * hidden, because Three.js drops a shader with the last material that uses it.
+   * Compiles every shader and draws everything once while the player is still connecting: the
+   * first gun, pickup or impact in a match would stop the picture otherwise. The samples stay in
+   * the scene, hidden, because Three.js drops a shader with the last material that uses it.
    */
   async #warmUp(): Promise<void> {
-    const nobody = new PlayerModel("", { name: "", alive: true, weapon: "pistol", x: 0, y: 0, z: 0, yaw: 0, pitch: 0 }, this.#assets, undefined);
+    // Messages of the match get their turn in between.
+    const pause = () => new Promise((resolve) => setTimeout(resolve));
+    const somebody: DrawnPlayer3d = { name: "", alive: true, weapon: "pistol", x: 0, y: 0, z: 0, yaw: 0, pitch: 0 };
+    const nobody = new PlayerModel("", somebody, this.#assets, undefined);
+    // With fire from the barrel.
+    nobody.shoot(0);
+    nobody.update(somebody, 0, true);
     const pickups = (["health", "ammo"] as const).map((kind) => new PickupModel(kind, this.#assets).root);
     const guns = (Object.keys(GUN_SHAPES) as GunId[]).map((weapon) => gunModel(this.#assets, weapon));
     const dust = new Sprite(new SpriteMaterial({ map: this.#dust, depthWrite: false }));
@@ -359,25 +406,43 @@ export class Renderer3d implements ArenaRenderer {
     const blocks = [...walls, this.#doorMetal].map((material) => {
       const block = new Mesh(solidGeometry({ kind: "wall", min: { x: 0, y: 0, z: 0 }, max: { x: 1, y: 1, z: 1 } }), material);
       block.geometry.setAttribute("color", block.geometry.getAttribute("normal"));
-      block.receiveShadow = true;
+      block.receiveShadow = block.castShadow = true;
       return block;
     });
     const lamp = new Mesh(new BoxGeometry(1, 1, 1), new MeshBasicMaterial());
-    const samples = new Group().add(new Mesh(new BoxGeometry(1, 1, 1), this.#outline), nobody.root, ...pickups, ...guns, dust, ...blocks, lamp);
+    const model = this.#assets.props.get("lamp");
+    const lamps = model ? meshesOf(model).map(({ geometry, material }) => new InstancedMesh(geometry as BufferGeometry, material, 1)) : [];
+    const samples = new HideableGroup().add(new Mesh(new BoxGeometry(1, 1, 1), this.#outline), nobody.root, ...pickups, ...guns, dust, ...blocks, lamp, ...lamps);
+    samples.traverse((object) => (object.frustumCulled = false));
     samples.visible = false;
     this.#scene.fog = new Fog(0xffffff, 1100, 6500);
     this.#scene.add(samples);
     for (const { color, relief } of this.#assets.materials.values()) {
       for (const texture of [color, relief]) this.#webgl.initTexture(texture);
-      // Messages of the match get their turn in between.
-      await new Promise((resolve) => setTimeout(resolve));
+      await pause();
     }
+    this.#ownShotAt = 0;
     for (const weapon of Object.keys(GUN_SHAPES) as GunId[]) {
       this.drawOwnGun({ weapon, reload: undefined }, 0);
       await this.#webgl.compileAsync(this.#handScene, this.#handCamera);
+      this.#webgl.render(this.#handScene, this.#handCamera);
     }
-    await this.#webgl.compileAsync(this.#scene, this.#camera);
+    this.#ownShotAt = -Infinity;
     this.drawOwnGun(undefined, 0);
+    await this.#webgl.compileAsync(this.#scene, this.#camera);
+    // Only with the first drawing do shapes and pictures get to the graphics card, and many a driver only then finishes the shader.
+    samples.visible = true;
+    for (const sample of samples.children) sample.visible = false;
+    for (const many of [this.#tracers, this.#marks]) many.count = 1;
+    for (const sample of samples.children) {
+      sample.visible = true;
+      this.#webgl.shadowMap.needsUpdate = true;
+      this.#webgl.render(this.#scene, this.#camera);
+      sample.visible = false;
+      await pause();
+    }
+    for (const many of [this.#tracers, this.#marks]) many.count = 0;
+    samples.visible = false;
   }
 
   /** The own gun. Undefined: none, for somebody who is out. */
@@ -387,9 +452,10 @@ export class Renderer3d implements ArenaRenderer {
     if (!gun) return;
     const { weapon, reload } = gun;
     if (weapon !== this.#handWeapon) {
-      this.#handGun?.removeFromParent();
-      this.#handGun = gunModel(this.#assets, weapon);
-      this.#hand.add(this.#handGun);
+      if (this.#handWeapon) this.#handGuns.get(this.#handWeapon)?.removeFromParent();
+      const model = this.#handGuns.get(weapon) ?? ownGunModel(this.#assets, weapon);
+      this.#handGuns.set(weapon, model);
+      this.#hand.add(model);
       this.#handWeapon = weapon;
       const { x, y, z } = GUN_SHAPES[weapon].muzzle;
       this.#handFlash.position.set(x + 1, y, z);
@@ -403,9 +469,7 @@ export class Renderer3d implements ArenaRenderer {
     this.#hand.rotation.set(0.35 * lowered, Math.PI / 2 + 0.5 * yaw, 0.016 * kick * GUN_KICKS[weapon] - 0.5 * lowered + 0.4 * pitch, "YXZ");
     if (nowMs - this.#ownShotAt >= MUZZLE_MS) this.#handFlash.rotation.x = nowMs % 6;
     this.#handFlash.visible = nowMs - this.#ownShotAt < MUZZLE_MS;
-    if (!this.#arms) return;
-    this.#hand.updateMatrixWorld(true);
-    this.#arms.hold(this.#hand, weapon);
+    this.#arms?.hold(this.#hand, weapon);
   }
 
   /** A gun is heavy: it follows the view a little later, and swings with every step. */
@@ -441,8 +505,14 @@ export class Renderer3d implements ArenaRenderer {
         this.#players.set(id, model);
         this.#scene.add(model.root);
       }
-      model.update(player, nowMs);
+      model.update(player, nowMs, this.#isInView(player));
     }
+  }
+
+  /** Whether any of somebody at these feet may be in the picture: their body, gun, name or shadow. A pickup is smaller. */
+  #isInView({ x, y, z }: Vec3): boolean {
+    scratch.body.center.set(x, y + 45, z);
+    return this.#inView.intersectsSphere(scratch.body);
   }
 
   /** The flash and the recoil of a gun. Without an id, the player's own. */
@@ -484,6 +554,8 @@ export class Renderer3d implements ArenaRenderer {
   #drawTracers(nowMs: number): void {
     this.#flying = this.#flying.filter(({ startMs }) => nowMs - startMs < TRACER_MS).slice(-MAX_TRACERS);
     this.#tracers.count = this.#flying.length;
+    this.#tracers.visible = this.#flying.length > 0;
+    if (!this.#tracers.visible) return;
     this.#flying.forEach(({ from, to, width, startMs }, i) => {
       const way = minus(to, from);
       const length = Math.max(1, lengthOf(way));
@@ -495,7 +567,8 @@ export class Renderer3d implements ArenaRenderer {
     this.#tracers.instanceMatrix.needsUpdate = true;
   }
 
-  drawZone({ x, z, radius, nextRadius }: Arena3dStateSnapshot["zone"]): void {
+  drawZone({ x, z, radius: now, nextRadius }: Arena3dStateSnapshot["zone"], nowMs: number): void {
+    const radius = this.#zoneEdge.radiusAt(now, nowMs);
     this.#zone.visible = radius > 0;
     this.#zone.position.set(x, ZONE_HEIGHT / 2, z);
     this.#zone.scale.set(radius, ZONE_HEIGHT, radius);
@@ -517,12 +590,12 @@ export class Renderer3d implements ArenaRenderer {
         this.#pickups.set(id, model);
         this.#scene.add(model.root);
       }
-      model.update({ x, y, z }, nowMs);
+      model.update({ x, y, z }, nowMs, this.#isInView({ x, y, z }));
     }
   }
 
   render(nowMs: number): void {
-    this.#keepUp(nowMs);
+    this.#sharpness.frame(nowMs, this.#busyMs);
     this.#drawTracers(nowMs);
     for (const zone of [this.#zone, this.#nextZone]) zone.material.uniforms["time"]!.value = (nowMs / 1000) % 1000;
     this.#puffs = this.#puffs.filter(({ sprite, size, rises, startMs }) => {
@@ -537,34 +610,16 @@ export class Renderer3d implements ArenaRenderer {
     });
     this.#webgl.clear();
     this.#webgl.render(this.#scene, this.#camera);
-    if (!this.#hand.visible) return;
-    this.#webgl.clearDepth();
-    this.#webgl.render(this.#handScene, this.#handCamera);
-  }
-
-  /** Draws fewer pixels on a computer that is too slow for all of them, and more again if it has long been fast enough. */
-  #keepUp(nowMs: number): void {
-    const frames = this.#frames;
-    const elapsed = nowMs - frames.lastMs;
-    frames.lastMs = nowMs;
-    // A hidden page, or the start.
-    if (elapsed <= 0 || elapsed > 250) return;
-    frames.count++;
-    frames.sumMs += elapsed;
-    if (frames.count < FRAMES_WATCHED) return;
-    const mean = frames.sumMs / frames.count;
-    frames.count = frames.sumMs = 0;
-    if (mean > TOO_SLOW_MS) {
-      // Each time it has to go down, it waits longer before it tries again.
-      frames.calm = Math.min(frames.calm, 0) - 20;
-      this.#sharpness = Math.max(LEAST_SHARPNESS, this.#sharpness * (mean > 28 ? 0.8 : 0.9));
-    } else if (++frames.calm > 12 && this.#sharpness < 1) {
-      frames.calm = 0;
-      this.#sharpness = Math.min(1, this.#sharpness * 1.08);
+    if (this.#hand.visible) {
+      this.#webgl.clearDepth();
+      this.#webgl.render(this.#handScene, this.#handCamera);
     }
+    this.#busyMs = performance.now() - this.#startedMs;
   }
 
   destroy(): void {
+    lastSharpness = this.#sharpness.value;
+    this.#room.dispose();
     for (const scene of [this.#scene, this.#handScene]) {
       scene.traverse((object) => {
         if (object instanceof Mesh) disposeParts(object);
@@ -596,7 +651,7 @@ const AHEAD = new Vector3(1, 0, 0);
 /** The side that a flat circle shows. */
 const FRONT = new Vector3(0, 0, 1);
 /** Reused for every tracer of every frame. */
-const scratch = { matrix: new Matrix4(), position: new Vector3(), direction: new Vector3(), size: new Vector3(), turn: new Quaternion() };
+const scratch = { matrix: new Matrix4(), position: new Vector3(), direction: new Vector3(), size: new Vector3(), turn: new Quaternion(), body: new Sphere(new Vector3(), 110) };
 
 /** Where the end of the player's own gun is, seen from `eye`: their shots seem to come from there. */
 export function muzzleOf(eye: Vec3, look: Look, weapon: GunId): Vec3 {
@@ -665,7 +720,7 @@ class DoorModel {
 }
 
 class PlayerModel {
-  readonly root = new Group();
+  readonly root = new HideableGroup();
   readonly #weapon: GunId;
   readonly #map: Map3d | undefined;
   readonly #figure: OperatorFigure | BoxFigure;
@@ -703,12 +758,14 @@ class PlayerModel {
     this.#flash.rotation.x = nowMs % 6;
   }
 
-  update(player: DrawnPlayer3d, nowMs: number): void {
+  /** Somebody out of view isn't posed, which is most of the work. */
+  update(player: DrawnPlayer3d, nowMs: number, isInView: boolean): void {
     const { x, y, z, yaw, pitch, alive } = player;
     const elapsedS = this.#last ? Math.min(0.1, Math.max(0, (nowMs - this.#last.ms) / 1000)) : 0;
     this.#follow({ x, y, z }, nowMs, elapsedS);
     this.muzzle = muzzleOfOther(player);
     this.root.position.set(x, y, z);
+    this.root.visible = isInView;
     this.#turning.rotation.y = -yaw;
     this.#flash.visible = alive && nowMs - this.#shotAt < MUZZLE_MS;
     this.#label.visible = alive;
@@ -720,11 +777,12 @@ class PlayerModel {
       this.#figure.fall(elapsedS, elapsedS === 0);
       return;
     }
+    if (!isInView) return;
     this.#arms.rotation.set(0, 0, pitch);
     const { ahead, up, right } = holdOf(this.#weapon);
     this.#arms.position.set(ahead - GUN_KICKS[this.#weapon] * kickAt(this.#shotAt, nowMs), up, right);
     const [cos, sin] = [Math.cos(yaw), Math.sin(yaw)];
-    this.root.updateMatrixWorld(true);
+    this.#turning.updateWorldMatrix(true, false);
     this.#figure.move(this.#speed.x * cos + this.#speed.z * sin, -this.#speed.x * sin + this.#speed.z * cos, pitch, GUN_SHAPES[this.#weapon].long, elapsedS);
     this.#figure.hold(this.#arms, this.#weapon);
   }
@@ -779,7 +837,7 @@ function layOn(shadow: Mesh<PlaneGeometry, MeshBasicMaterial>, solids: readonly 
 
 /** Floats over a ring of light in its colour, so that it is seen from far away. */
 class PickupModel {
-  readonly root = new Group();
+  readonly root = new HideableGroup();
   readonly #item: Object3D;
   readonly #ring: Mesh<RingGeometry, MeshBasicMaterial>;
   readonly #isOwn: boolean;
@@ -798,7 +856,9 @@ class PickupModel {
     this.root.add(holder, this.#ring);
   }
 
-  update({ x, y, z }: Vec3, nowMs: number): void {
+  update({ x, y, z }: Vec3, nowMs: number, isInView: boolean): void {
+    this.root.visible = isInView;
+    if (!isInView) return;
     this.root.position.set(x, y, z);
     const holder = this.root.children[0]!;
     holder.position.y = 26 + 3 * Math.sin(nowMs / 500);

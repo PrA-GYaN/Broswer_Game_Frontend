@@ -3,6 +3,8 @@ import type { ArenaStateSnapshot, PickupKind } from "@pragyan0000/arena-protocol
 import { Application, Container, Graphics, Text } from "pixi.js";
 import type { DrawnBullet, Impact } from "../netcode/BulletTracks.js";
 import type { ArenaRenderer } from "./ArenaRenderer.js";
+import { HostSize } from "./HostSize.js";
+import { ZoneEdge } from "./ZoneEdge.js";
 import { COLORS, colorOf } from "./colors.js";
 import { fitArena, toWorld, type Viewport } from "./viewport.js";
 import { BULLET_LOOKS, WEAPON_LOOKS } from "./weapons.js";
@@ -45,7 +47,7 @@ interface Effect {
  * It draws what it is given, in world units, and decides nothing.
  */
 export class Renderer implements ArenaRenderer {
-  readonly #host: HTMLElement;
+  readonly #room: HostSize;
   readonly #app = new Application();
   readonly #world = new Container();
   readonly #zone = new Graphics();
@@ -58,10 +60,11 @@ export class Renderer implements ArenaRenderer {
   readonly #pickupViews = new Map<string, Graphics>();
   #running: Effect[] = [];
   #zoneKey = "";
+  readonly #zoneEdge = new ZoneEdge();
   #viewport: Viewport = { scale: 1, left: 0, top: 0 };
 
   private constructor(host: HTMLElement) {
-    this.#host = host;
+    this.#room = new HostSize(host);
   }
 
   static async create(host: HTMLElement): Promise<Renderer> {
@@ -100,7 +103,7 @@ export class Renderer implements ArenaRenderer {
 
   /** Fits the arena to the window. Call it first in every frame. */
   layout(): void {
-    const { clientWidth: width, clientHeight: height } = this.#host;
+    const { width, height } = this.#room;
     // Resizing makes a new drawing buffer, even at the same size, so only when it has changed.
     if (width !== this.#app.screen.width || height !== this.#app.screen.height) this.#app.renderer.resize(width, height);
     this.#viewport = fitArena(width, height);
@@ -112,7 +115,8 @@ export class Renderer implements ArenaRenderer {
     return toWorld(this.#viewport, point);
   }
 
-  drawZone({ x, y, radius, nextRadius }: ArenaStateSnapshot["zone"]): void {
+  drawZone({ x, y, radius: now, nextRadius }: ArenaStateSnapshot["zone"], nowMs: number): void {
+    const radius = this.#zoneEdge.radiusAt(now, nowMs);
     const key = `${x},${y},${radius},${nextRadius}`;
     if (key === this.#zoneKey) return;
     this.#zoneKey = key;
@@ -205,6 +209,7 @@ export class Renderer implements ArenaRenderer {
   }
 
   destroy(): void {
+    this.#room.dispose();
     this.#app.destroy({ removeView: true }, { children: true });
   }
 

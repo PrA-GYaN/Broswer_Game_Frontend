@@ -8,6 +8,7 @@ import { Action3d, type Arena3dStateSnapshot, type Input3dMsg, type Shot3dMsg } 
 import { MatchGame, type FrameTime, type GameOptions } from "../MatchGame.js";
 import { RefusedError, type Refusal } from "../access/refusal.js";
 import { DISTANT } from "../audio/Sounds.js";
+import { Glide } from "../netcode/Glide.js";
 import { COLORS } from "../render/colors.js";
 import { ammoOf, type AimView, type HitView, type MatchView } from "../view.js";
 import { FpsControls } from "./FpsControls.js";
@@ -45,9 +46,9 @@ export class Game3d extends MatchGame<Arena3dStateSnapshot, readonly Shot3dMsg[]
   #predictor: Predictor3d | undefined;
   #shots: ShotTracks3d | undefined;
   #seq = 0;
-  /** The keys and the input of the last frame, to notice a change of the keys. */
-  #drawnKeys = "";
+  /** The input of the last frame, to notice a change of direction. */
   #drawnInput: PlayerInput3d | undefined;
+  readonly #glide = { x: new Glide(), y: new Glide(), z: new Glide() };
   /** Where the camera stands, as feet. Once the player is out it stays there. */
   #stand: Vec3 = ZERO;
   /** Whether the camera has been turned the way the player looks when they join. */
@@ -175,7 +176,7 @@ export class Game3d extends MatchGame<Arena3dStateSnapshot, readonly Shot3dMsg[]
 
   /** Runs the client ticks that are due. Returns every shot the player fired. */
   #runTicks(predictor: Predictor3d, controls: FpsControls, now: number): OwnShot3d[] {
-    this.#absorbKeyChange(predictor, controls);
+    this.#absorbTurn(predictor, controls);
     const shots: OwnShot3d[] = [];
     for (let due = this.ticker.advance(now); due > 0; due--) {
       const held = controls.take();
@@ -187,11 +188,16 @@ export class Game3d extends MatchGame<Arena3dStateSnapshot, readonly Shot3dMsg[]
     return shots;
   }
 
-  /** As in Classic: a key changes at once where the player is heading, and the smoother takes up the difference. */
-  #absorbKeyChange(predictor: Predictor3d, controls: FpsControls): void {
-    if (!this.#drawnInput || controls.pressed === this.#drawnKeys) return;
-    const from = this.#predictedFeet(predictor, this.#drawnInput);
-    const to = this.#predictedFeet(predictor, controls.peek());
+  /**
+   * As in Classic: a key changes at once where the player is heading, and the smoother takes up
+   * the difference. So does the mouse, for somebody who runs: without this a turn would
+   * swing them sideways between any two ticks.
+   */
+  #absorbTurn(predictor: Predictor3d, controls: FpsControls): void {
+    const [last, next] = [this.#drawnInput, controls.peek()];
+    if (!last || (last.move.x === next.move.x && last.move.z === next.move.z && last.actions === next.actions)) return;
+    const from = this.#predictedFeet(predictor, last);
+    const to = this.#predictedFeet(predictor, next);
     if (from && to) this.#smoother.absorb(minus(from, to));
   }
 
@@ -208,16 +214,18 @@ export class Game3d extends MatchGame<Arena3dStateSnapshot, readonly Shot3dMsg[]
     const { selfId, self } = predictor;
     const { map } = this.#world!;
     const tick = predictor.tick + this.ticker.alpha;
-    const others = this.buffer.sample(this.remoteTickAt(now));
+    const others = this.buffer.sample(this.remoteTick);
     this.#drawnTick = others.tick;
     const players: Record<string, DrawnPlayer3d> = {};
     // Someone who has left the room is gone at once.
     for (const [id, player] of Object.entries(others.players)) if (id !== selfId && id in state.players) players[id] = player;
 
-    this.#drawnKeys = controls.pressed;
     this.#drawnInput = controls.peek();
     const feet = this.#predictedFeet(predictor, this.#drawnInput);
-    if (feet && self?.alive) this.#stand = plus(feet, this.#smoother.offset);
+    if (feet && self?.alive) {
+      const { x, y, z } = plus(feet, this.#smoother.offset);
+      this.#stand = { x: this.#glide.x.follow(x, elapsedMs), y: this.#glide.y.follow(y, elapsedMs), z: this.#glide.z.follow(z, elapsedMs) };
+    }
     // Whoever fell out of the map watches from its floor.
     else if (this.#stand.y < 0) this.#stand = { ...this.#stand, y: 0 };
 
@@ -227,7 +235,7 @@ export class Game3d extends MatchGame<Arena3dStateSnapshot, readonly Shot3dMsg[]
     renderer.showMap(map);
     renderer.lookFrom({ feet: this.#stand, look, zoom: controls.zoom });
     renderer.drawPlayers(players, now);
-    renderer.drawZone(state.zone);
+    renderer.drawZone(state.zone, now);
     renderer.drawPickups(state.pickups, now);
     renderer.drawDoors(predictor.doors, elapsedMs);
     this.#hearDoors(predictor);

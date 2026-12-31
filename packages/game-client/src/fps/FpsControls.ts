@@ -75,11 +75,6 @@ export class FpsControls {
     return document.pointerLockElement === this.#canvas;
   }
 
-  /** The keys that count for the next tick, to notice a change. */
-  get pressed(): string {
-    return [...new Set([...this.#held, ...this.#tapped])].sort().join();
-  }
-
   /** Must be called from a click. */
   lock(): void {
     if (this.locked) return;

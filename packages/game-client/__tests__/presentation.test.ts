@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import { parseSettings } from "../src/config.js";
 import { ControlState } from "../src/input/Controls.js";
 import { estimateRewindTicks, laserLength, shotsBetween } from "../src/netcode/shots.js";
+import { ZoneEdge } from "../src/render/ZoneEdge.js";
 import { fitArena, toWorld } from "../src/render/viewport.js";
 import { viewMatch } from "../src/view.js";
 
@@ -30,15 +31,16 @@ const state = (over: Partial<ArenaStateSnapshot> = {}): ArenaStateSnapshot => ({
 
 describe("settings from the URL", () => {
   it("has no simulated latency and a 120 ms interpolation delay by default", () => {
-    expect(parseSettings("")).toEqual({ latency: { rttMs: 0, jitterMs: 0, stallPercent: 0 }, interpDelayMs: 120, debug: false });
+    expect(parseSettings("")).toEqual({ latency: { rttMs: 0, jitterMs: 0, stallPercent: 0 }, interpDelayMs: 120, interpDelayIsFixed: false, debug: false });
   });
   it("reads every parameter, and ignores or limits nonsense", () => {
     expect(parseSettings("?rtt=150&jitter=30&stall=2&interp=200&debug=1")).toEqual({
       latency: { rttMs: 150, jitterMs: 30, stallPercent: 2 },
       interpDelayMs: 200,
+      interpDelayIsFixed: true,
       debug: true,
     });
-    expect(parseSettings("?rtt=-5&jitter=abc&stall=900&interp=")).toEqual({ latency: { rttMs: 0, jitterMs: 0, stallPercent: 100 }, interpDelayMs: 120, debug: false });
+    expect(parseSettings("?rtt=-5&jitter=abc&stall=900&interp=")).toEqual({ latency: { rttMs: 0, jitterMs: 0, stallPercent: 100 }, interpDelayMs: 120, interpDelayIsFixed: false, debug: false });
   });
 });
 
@@ -125,6 +127,25 @@ describe("the view of the match", () => {
     const view = (over: Partial<ArenaStateSnapshot>) => viewMatch(state({ phase: "waiting", botsEnabled: false, roomCode: "ABC234", ...over }), 1000, "me", self, 1000);
     expect(view({ phaseEndsAt: 0 })).toMatchObject({ needsPlayer: true, botsEnabled: false, roomCode: "ABC234" });
     expect(view({ phaseEndsAt: 1300 })).toMatchObject({ needsPlayer: false, secondsLeft: 10 });
+  });
+});
+
+describe("the edge of the zone", () => {
+  it("is there from the first moment, and later closes in without a jump", () => {
+    const edge = new ZoneEdge();
+    expect(edge.radiusAt(0, 0)).toBe(0);
+    expect(edge.radiusAt(1000, 16)).toBe(1000);
+    expect(edge.radiusAt(1000, 5_000)).toBe(1000);
+    let last = 1000;
+    for (let now = 10_000; now <= 10_800; now += 16) {
+      const radius = edge.radiusAt(750, now);
+      expect(radius).toBeLessThanOrEqual(last);
+      expect(last - radius).toBeLessThan(10);
+      last = radius;
+    }
+    expect(last).toBe(750);
+    // The end of the match.
+    expect(edge.radiusAt(0, 11_000)).toBe(0);
   });
 });
 

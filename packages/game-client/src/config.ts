@@ -3,12 +3,18 @@
  * another connection without a build (SRS §7.5, §7.7):
  *
  *   /play?rtt=150&jitter=30&stall=2   latency simulator
- *   /play?interp=200                  interpolation delay in ms
+ *   /play?interp=200                  interpolation delay in ms, which then stays the same
  *   /play?debug=1                     debug overlay open from the start
  */
 
 /** How far in the past other players are drawn. The server's INTERP_DELAY has the same default. */
 export const DEFAULT_INTERP_DELAY_MS = 120;
+/**
+ * It grows up to this when the states come unevenly (InterpDelay). The server rewinds a shot by
+ * the round trip, its INTERP_DELAY and 2 ticks (67 ms) at most, so much more than this would
+ * make shots at runners miss.
+ */
+export const LONGEST_INTERP_DELAY_MS = 200;
 const MAX_INTERP_DELAY_MS = 1000;
 const MAX_SIMULATED_MS = 2000;
 
@@ -23,7 +29,10 @@ export interface LatencySettings {
 
 export interface ClientSettings {
   readonly latency: LatencySettings;
+  /** What the page's address asks for, and else the default. */
   readonly interpDelayMs: number;
+  /** Whether the address asks for it. The delay then never changes. */
+  readonly interpDelayIsFixed: boolean;
   readonly debug: boolean;
 }
 
@@ -42,6 +51,7 @@ export function parseSettings(search: string): ClientSettings {
       stallPercent: number("stall", 0, 100),
     },
     interpDelayMs: number("interp", DEFAULT_INTERP_DELAY_MS, MAX_INTERP_DELAY_MS),
+    interpDelayIsFixed: Number.isFinite(Number.parseFloat(params.get("interp") ?? "")),
     debug: params.get("debug") === "1",
   };
 }
