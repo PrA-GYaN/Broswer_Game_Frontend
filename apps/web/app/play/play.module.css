@@ -604,10 +604,17 @@
   font-variant-numeric: tabular-nums;
 }
 
-.cooldown {
+/* The game says how far these are 20 times a second. In between they move on evenly. */
+.cooldown,
+.ammo > .reload {
   position: absolute;
-  inset: auto 0 0;
+  inset: 0;
+  transition: transform 60ms linear;
+}
+
+.cooldown {
   background: rgb(246 239 226 / 0.2);
+  transform-origin: bottom;
 }
 
 .ammo {
@@ -641,9 +648,8 @@
 }
 
 .ammo > .reload {
-  position: absolute;
-  inset: 0 auto 0 0;
   background: rgb(242 191 86 / 0.32);
+  transform-origin: left;
 }
 
 .gun {

@@ -31,7 +31,7 @@ The button at the bottom right switches the sound off.
 |---|---|
 | `?room=ABC234` | Joins this private room. A player who has already chosen a name and a weapon goes straight in |
 | `?rtt=150&jitter=30&stall=2` | Simulates a poor connection: 150 ms more round trip, ±30 ms jitter, 2 % of messages stalled. Nothing is ever dropped or reordered |
-| `?interp=200` | Draws other players this many ms in the past (default 120) |
+| `?interp=200` | Draws other players this many ms in the past (by default 120, and up to 200 when the server sends unevenly) |
 | `?debug=1` | Opens the debug overlay. The key below Esc toggles it |
 
 How it all works is in [docs/netcode.md](docs/netcode.md).

@@ -99,7 +99,8 @@ export function softShadow(): Mesh<PlaneGeometry, MeshBasicMaterial> {
 
 /** Two crossed pictures along the barrel and one across it. Its size is that of a pistol's. */
 export function flash(): Mesh<PlaneGeometry, MeshBasicMaterial> {
-  const material = new MeshBasicMaterial({ map: flashPicture(), transparent: true, depthWrite: false, side: DoubleSide, blending: AdditiveBlending, toneMapped: false });
+  // Light adds up in any order, so both sides are drawn at once.
+  const material = new MeshBasicMaterial({ map: flashPicture(), transparent: true, depthWrite: false, side: DoubleSide, forceSinglePass: true, blending: AdditiveBlending, toneMapped: false });
   const mesh = new Mesh(new PlaneGeometry(15, 15).rotateY(Math.PI / 2), material);
   mesh.add(new Mesh(new PlaneGeometry(24, 9).translate(7, 0, 0), material), new Mesh(new PlaneGeometry(24, 9).rotateX(Math.PI / 2).translate(7, 0, 0), material));
   mesh.visible = false;

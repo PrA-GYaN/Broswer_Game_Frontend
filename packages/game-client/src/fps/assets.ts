@@ -4,7 +4,7 @@
  * loaded is left out, and the renderer draws something simpler in its place.
  */
 import type { GunId } from "@pragyan0000/arena-game-core";
-import { type AnimationClip, type Group, ImageBitmapLoader, type Material, Mesh, NoColorSpace, RepeatWrapping, SRGBColorSpace, Texture } from "three";
+import { type AnimationClip, type Group, ImageBitmapLoader, type Material, Mesh, NoColorSpace, type Object3D, RepeatWrapping, SRGBColorSpace, Texture } from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 
@@ -104,7 +104,7 @@ async function loadAll(): Promise<Assets3d> {
 }
 
 /** Every mesh below `root`. */
-export function meshesOf(root: Group): Mesh[] {
+export function meshesOf(root: Object3D): Mesh[] {
   const meshes: Mesh[] = [];
   root.traverse((object) => {
     if (object instanceof Mesh) meshes.push(object);

@@ -129,7 +129,7 @@ function SelfPanel({ self }: { self: SelfView }) {
 function Ammo({ name, ammo: { left, magazine, reload } }: { name: string; ammo: AmmoView }) {
   return (
     <div className={styles.ammo} data-empty={left === 0} data-testid="ammo">
-      {reload !== undefined && <div className={styles.reload} style={{ width: `${reload * 100}%` }} />}
+      {reload !== undefined && <div className={styles.reload} style={{ transform: `scaleX(${reload})` }} />}
       <span className={styles.gun}>{name}</span>
       {reload !== undefined ? (
         <strong className={styles.reloading}>Reloading…</strong>
@@ -148,7 +148,7 @@ function Ammo({ name, ammo: { left, magazine, reload } }: { name: string; ammo: 
 function Ability({ name, keyName, ability, active = false }: { name: string; keyName: string; ability: AbilityView; active?: boolean }) {
   return (
     <div className={styles.ability} data-ready={ability.cooldown === 0} data-active={active}>
-      <div className={styles.cooldown} style={{ height: `${ability.cooldown * 100}%` }} />
+      <div className={styles.cooldown} style={{ transform: `scaleY(${ability.cooldown})` }} />
       <strong>{name}</strong>
       <span>{ability.secondsLeft >= 0.5 ? ability.secondsLeft.toFixed(1) : keyName}</span>
     </div>

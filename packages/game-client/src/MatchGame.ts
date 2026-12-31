@@ -8,11 +8,13 @@ import type { MatchSummary, Weapon } from "@pragyan0000/arena-protocol";
 import type { JoinAccess } from "./access/PlayerAccess.js";
 import { refusalOfJoin, type Refusal } from "./access/refusal.js";
 import { Sounds } from "./audio/Sounds.js";
-import { parseSettings, type ClientSettings } from "./config.js";
+import { LONGEST_INTERP_DELAY_MS, parseSettings, type ClientSettings } from "./config.js";
 import { ArenaConnection, type JoinTarget, type LeaveReason } from "./net/ArenaConnection.js";
 import type { Wire } from "./net/wire.js";
 import { Ewma } from "./netcode/Ewma.js";
 import { FixedTicker } from "./netcode/FixedTicker.js";
+import { InterpDelay } from "./netcode/InterpDelay.js";
+import { Playback } from "./netcode/Playback.js";
 import { RateCounter } from "./netcode/RateCounter.js";
 import { ServerClock } from "./netcode/ServerClock.js";
 import type { InterpolationBuffer } from "./netcode/SnapshotBuffer.js";
@@ -55,6 +57,8 @@ export abstract class MatchGame<State extends MatchState, Message> {
   protected readonly ticker = new FixedTicker();
   protected readonly clock = new ServerClock();
   protected readonly rtt = new Ewma();
+  readonly #interpDelay: InterpDelay;
+  readonly #playback = new Playback();
   protected state: State | undefined;
   protected summary: MatchSummary | undefined;
   /** Whether client ticks are running: connected, and hearing from the server. */
@@ -72,6 +76,8 @@ export abstract class MatchGame<State extends MatchState, Message> {
   #status: GameStatus = { kind: "connecting" };
   #reconnectDeadlineMs = 0;
   #stateAtMs = -Infinity;
+  /** Of the last state on this connection. */
+  #newestTick: number | undefined;
   #corrections: Array<{ readonly atMs: number; readonly size: number }> = [];
   #frame = 0;
   #lastFrameMs: number | undefined;
@@ -81,6 +87,8 @@ export abstract class MatchGame<State extends MatchState, Message> {
   constructor(options: GameOptions, wire: Wire<State, Message>) {
     this.#options = options;
     this.settings = parseSettings(options.search ?? "");
+    const { interpDelayMs, interpDelayIsFixed } = this.settings;
+    this.#interpDelay = new InterpDelay(interpDelayMs, interpDelayIsFixed ? interpDelayMs : LONGEST_INTERP_DELAY_MS);
     this.connection = new ArenaConnection(options.serverUrl, options.access, this.settings.latency, wire, {
       sent: () => this.#sent.add(performance.now()),
       received: () => this.#received.add(performance.now()),
@@ -99,6 +107,9 @@ export abstract class MatchGame<State extends MatchState, Message> {
       reconnected: () => {
         // Everything measured on the old connection is out of date.
         this.clock.reset();
+        this.#interpDelay.reset();
+        this.#playback.reset();
+        this.#newestTick = undefined;
         this.buffer.clear();
         this.rtt.reset();
         this.ticker.reset();
@@ -118,7 +129,7 @@ export abstract class MatchGame<State extends MatchState, Message> {
   }
 
   /** The other players, a moment in the past. */
-  protected abstract readonly buffer: Pick<InterpolationBuffer<unknown>, "clear" | "depthAt" | "underruns">;
+  protected abstract readonly buffer: Pick<InterpolationBuffer<unknown>, "clear" | "newestTick" | "underruns">;
   protected abstract readonly pendingInputs: number;
   /** Makes the canvas and the controls. */
   protected abstract open(host: HTMLElement): Promise<ArenaRenderer>;
@@ -198,20 +209,28 @@ export abstract class MatchGame<State extends MatchState, Message> {
     const now = performance.now();
     this.#stateAtMs = now;
     this.clock.patch(snapshot.serverTick, now);
+    if (this.#newestTick !== undefined) this.#interpDelay.stateArrived((this.clock.tickAt(now) - this.#newestTick) * TICK_MS, now);
+    this.#newestTick = snapshot.serverTick;
     const size = this.onSnapshot(snapshot, now);
     this.state = snapshot;
     this.#corrections.push({ atMs: now, size });
     while (now - this.#corrections[0]!.atMs > MAX_CORRECTION_WINDOW_MS) this.#corrections.shift();
   }
 
-  readonly #onFrame = (): void => {
+  /**
+   * `now` is when the browser started this frame, which is as even as the display. The time at
+   * which it gets round to calling this is not: it can be 10 ms later in one frame than in the
+   * next, and everything that moves would shake by as much.
+   */
+  readonly #onFrame = (now: number): void => {
     this.#frame = requestAnimationFrame(this.#onFrame);
     const renderer = this.#renderer!;
-    const now = performance.now();
-    const elapsedMs = now - (this.#lastFrameMs ?? now);
+    const elapsedMs = Math.max(0, now - (this.#lastFrameMs ?? now));
     this.#lastFrameMs = now;
 
     renderer.layout();
+    this.#interpDelay.advance(elapsedMs);
+    this.#playback.advance(this.clock.tickAt(now) - this.#interpDelay.ms / TICK_MS, this.buffer.newestTick, elapsedMs);
     this.ticking = this.connection.isOpen && now - this.#stateAtMs < STALL_MS;
     if (!this.ticking) this.ticker.reset(); // the time that passes now is not caught up
     this.update({ now, elapsedMs });
@@ -251,8 +270,8 @@ export abstract class MatchGame<State extends MatchState, Message> {
         pendingInputs: this.pendingInputs,
         correction: this.#corrections.at(-1)?.size ?? 0,
         maxCorrection: Math.max(0, ...this.#corrections.map(({ size }) => size)),
-        interpDelayMs: this.settings.interpDelayMs,
-        bufferMs: this.buffer.depthAt(this.remoteTickAt(now)) * TICK_MS,
+        interpDelayMs: this.#interpDelay.ms,
+        bufferMs: (this.buffer.newestTick - this.remoteTick) * TICK_MS,
         underruns: this.buffer.underruns,
         rewindMs: this.rewindMs,
         messagesIn: this.#received.perSecond(now),
@@ -263,8 +282,8 @@ export abstract class MatchGame<State extends MatchState, Message> {
     for (const listener of this.#listeners) listener();
   }
 
-  /** The server tick at which the other players are drawn. */
-  protected remoteTickAt(now: number): number {
-    return this.clock.tickAt(now) - this.settings.interpDelayMs / TICK_MS;
+  /** The server tick at which the other players are drawn in this frame. */
+  protected get remoteTick(): number {
+    return this.#playback.tick;
   }
 }
